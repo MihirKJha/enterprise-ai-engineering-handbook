@@ -1,14 +1,13 @@
 ---
 title: "Anatomy of an Azure AI Agent"
 description: >
-  Explore the architecture of a single Microsoft Foundry agent, including
-  instructions, model, built-in tools, request flow, hands-on validation,
-  the VS Code client, publishing, identity, and permissions.
+  Understand the architecture of a Microsoft Foundry agent, from model and
+  instructions to File Search, Code Interpreter, client integration, publishing,
+  identity, and repeatable validation.
 keywords:
   - Azure AI agents
   - Microsoft Foundry
   - AI agent architecture
-  - Visual Studio Code
   - agentic loop
   - File Search
   - Code Interpreter
@@ -19,95 +18,114 @@ keywords:
   - Azure RBAC
 ---
 
-# Anatomy of an Azure AI Agent
+# 01. Anatomy of an Azure AI Agent
 
-## 1. Purpose and scope
+> **Visual production note:** Screenshot callouts in this chapter are intentional capture placeholders. The original source transcript identifies some specific screenshots, but the supplied image packages do not contain verified matching captures for these workflows. Capture the real current interface before publication.
 
-An AI agent is more than a chat interface around a model. It combines a model with instructions, configured capabilities, and an execution flow that can use results from those capabilities to answer a task.
+An AI agent is not simply a chat interface with a longer system prompt. It combines a model with task-oriented instructions, a set of available capabilities, and an execution runtime that can coordinate multiple steps. The model interprets the request and may select a tool; the runtime performs the operation and returns its result so the model can continue.
 
+This chapter builds that mental model around the Microsoft Foundry IT Support Agent exercise. The agent answers employee policy questions using File Search and analyzes a sample performance dataset with Code Interpreter. You will also see how the saved agent is accessed from Visual Studio Code, how generated files are handled, and why saving an agent is different from publishing an application.
 
-By the end of this chapter, you should be able to:
+By the end, you should be able to:
 
-- Explain the main building blocks of a single agent and their responsibilities.
+- Identify the main components of a single agent and explain their responsibilities.
 - Configure an agent with instructions, File Search, and Code Interpreter.
-- Trace a request through the agent and validate the resulting answer or artifact.
-- Call the saved agent from a Python client in Visual Studio Code.
-- Distinguish saving an agent in a project from publishing an Agent Application.
-- Explain the identity and permission boundaries described in the lab.
+- Trace a request through tool selection, execution, and response generation.
+- Validate grounding and generated artifacts with repeatable tests.
+- Explain the role of a client application, project endpoint, and conversation identifier.
+- Distinguish project-level agent configuration from a published application and its identity boundaries.
 
-**Scope boundary:** this is an introduction to a single Azure AI agent. Custom function tools, MCP, Foundry IQ, workflow orchestration, code-first agent frameworks, multi-agent systems, A2A, and Microsoft 365 publication are treated in later chapters. Here, those topics are not implemented in depth.
+## 1. From chat completion to an agent
 
-## 2. The anatomy: core building blocks
+A conventional chat application sends a prompt and context to a model, then displays the response. The surrounding workflow is usually controlled by application code.
 
+An agent adds a task-oriented layer. Rather than responding only with advice about what a person should do, it can select from configured capabilities and carry out parts of the task. For example, a user who needs to complete a form might receive a list of instructions from a chat application; an agent-enabled application could gather the required information, prepare the form, show it for confirmation, and submit it through an authorized tool.
+
+This does not mean that the model has unrestricted access to systems. The model can propose a tool call, but the runtime and the tool implementation determine whether and how that operation is executed. Authentication, authorization, validation, and approval remain explicit responsibilities of the application and the systems it connects to.
+
+Agents are useful when a task contains ambiguity, requires multiple steps, or involves choosing among defined capabilities. The source highlights routine work, human bottlenecks, analysis over large or fast-moving data, and services that need to operate across time zones. Examples include productivity, sales research, customer service, and summarization. These are candidate use cases, not a reason to replace deterministic automation where a fixed workflow is simpler.
+
+## 2. The building blocks
 
 ```mermaid
 flowchart TB
-    U[Employee / user] --> APP[Client application<br/>Foundry playground or VS Code client]
-    APP --> AG[Configured IT Support Agent]
-    AG --> INST[Instructions]
-    AG <--> MODEL[Model deployment]
-    AG --> DEC{Which capability fits the task?}
-    DEC -->|Policy question| FS[File Search]
-    FS <--> POLICY[(IT_Policy.txt)]
-    DEC -->|Data analysis or chart| CI[Code Interpreter]
+    U[User] --> C[Client application<br/>Foundry playground or VS Code]
+    C --> A[Configured agent]
+    A --> I[Instructions]
+    A <--> M[Model deployment]
+    A --> D{Capability needed?}
+    D -->|Policy evidence| F[File Search]
+    F <--> P[(IT_Policy.txt)]
+    D -->|Data analysis| CI[Code Interpreter]
     CI <--> CSV[(system_performance.csv)]
-    FS --> RESULT[Retrieved evidence]
-    CI --> RESULT2[Analysis or generated artifact]
-    RESULT --> MODEL
-    RESULT2 --> MODEL
-    MODEL --> AG
-    AG --> APP
-    APP --> U
+    F --> R[Tool result]
+    CI --> R
+    R --> M
+    M --> A
+    A --> C
+    C --> U
 ```
 
-The diagram is a conceptual view, not a claim that every request calls every component or follows one identical internal sequence. The agent may use different capabilities depending on the request.
+| Component | Responsibility | Boundary to remember |
+|---|---|---|
+| Model deployment | Interprets the request, follows instructions, and decides whether a configured tool may help. | The model does not gain arbitrary system access merely by being deployed. |
+| Instructions | Define the agent's role, task expectations, and behavioral constraints. | Instructions guide behavior; they are not an authorization system. |
+| File Search | Retrieves relevant content from attached and indexed files. | Answers should be checked against retrieved evidence. |
+| Code Interpreter | Runs code to analyze supplied data and create artifacts such as charts. | Validate calculations, assumptions, and generated files. |
+| Agent runtime | Coordinates model turns, tool requests, tool results, and completion. | A request may finish directly or require several tool steps. |
+| Client application | Authenticates, sends requests, maintains the required conversation context, and presents results. | Client responsibilities depend on the API and interaction pattern. |
+| Identity and access controls | Determine who can invoke an application and what resources the running agent can access. | Caller identity and agent identity are separate principals. |
 
 ### The agentic loop
 
-A tool-enabled agent commonly follows this loop:
+A typical tool-enabled interaction follows this sequence:
 
-1. The model interprets the user's request in the context of the agent's instructions.
-2. The model either responds directly or requests a configured tool action.
-3. The agent runtime dispatches the requested tool; the tool executes and returns a result.
-4. The model uses that result to decide whether another step is needed or whether it can produce the final response.
-5. The client presents the response and any available artifacts.
+1. The model interprets the user's request using the agent's instructions and available context.
+2. It either responds directly or requests a configured tool operation.
+3. The runtime routes the request to the tool implementation.
+4. The tool executes and returns a result or a controlled failure.
+5. The model interprets that result and decides whether another step is required.
+6. The client presents the final response and any available artifacts.
 
-The model can request a tool call, but the agent runtime/tool integration executes it. Instructions alone do not grant access to a file, execute code, or authorize an external action. The loop can finish after a direct response or continue through one or more tool steps.
+The loop may repeat for multi-step tasks. Not every request needs a tool, and the host must enforce policy before execution.
 
-| Component | Responsibility in this exercise | Important boundary |
-|---|---|---|
-| **Model deployment** | Interprets the request and generates a response or determines that a configured tool is useful. | A model response alone does not provide access to arbitrary systems or data. |
-| **Instructions** | Define the agent's role, expected behavior, and response boundaries. | Instructions do not implement a capability or enforce authorization by themselves. |
-| **File Search** | Retrieves relevant evidence from the attached IT policy document. | The response should be checked against the actual source material. |
-| **Code Interpreter** | Analyzes the supplied performance CSV and can generate a chart. | Conclusions should be supported by the supplied data and generated results. |
-| **Agent execution flow** | Connects model reasoning, configured tool use, tool results, and the final response. | A task may need no tool, one tool, or multiple steps. |
-| **Client application** | Sends requests to the agent and presents text or generated artifacts to the user. | The client may have responsibilities for authentication, conversation handling, and file output. |
-| **Identity and access controls** | Govern who can invoke a published application and what resources its identity can access. | Caller permissions and the agent's downstream permissions are separate checks. |
+## 3. Build the IT Support Agent
 
-The agent's **instructions** and **capabilities** should be treated separately. 
+### Prerequisites and sample assets
 
-## 3. Build the AI agent in Microsoft Foundry
+The exercise assumes an Azure subscription, a Microsoft Foundry project, and a model deployment that the project can use. The developer workflow also uses Visual Studio Code, Git, Python, and Azure sign-in. The supplied lesson and lab describe version-specific prerequisites; check the current lab repository before selecting a Python runtime or SDK version.
 
-### 3.1 Prerequisites and sample data
+The sample assets are available in the Microsoft Learning repository:
 
-The chapter assumes access to an Azure subscription and a Microsoft Foundry project with a usable model deployment. The developer workflow also uses Visual Studio Code, Git, Python, and Azure sign-in.
-
-The source lab was tested with Python 3.13.12 and notes that some dependencies did not support Python 3.14 at that time. This is version-sensitive; check the current lab requirements before selecting a runtime.
-
-Use the official lab repository:
-
-- [MicrosoftLearning/mslearn-ai-agents](https://github.com/MicrosoftLearning/mslearn-ai-agents)
+- [mslearn-ai-agents](https://github.com/MicrosoftLearning/mslearn-ai-agents)
 - Lab folder: `Labfiles/01-build-agent-portal-and-vscode/Python`
 - [IT_Policy.txt](https://raw.githubusercontent.com/MicrosoftLearning/mslearn-ai-agents/main/Labfiles/01-build-agent-portal-and-vscode/IT_Policy.txt)
 - [system_performance.csv](https://raw.githubusercontent.com/MicrosoftLearning/mslearn-ai-agents/main/Labfiles/01-build-agent-portal-and-vscode/system_performance.csv)
 
-The policy file is a sample covering topics such as password resets, software requests, and hardware troubleshooting. The CSV contains simulated system metrics. Neither file represents a live company's policies or production telemetry.
+The policy file is sample guidance for employee IT requests. The CSV contains simulated system metrics. Neither should be treated as a live corporate policy or production telemetry source.
 
-### 3.2 Create and configure the agent
+### Configure the agent
 
-Before starting, confirm that your Azure subscription and access allow you to use Microsoft Foundry, that you have selected or created the intended Foundry resource/project, and that a compatible model deployment is available to the project. The precise resource and model setup screens depend on the current Foundry experience and your organization's Azure configuration; the chapter does not establish one universally correct model deployment or parameter set.
+> **Screenshot placeholder — 01-01: Foundry project and Agents workspace.**  
+> **Capture:** Capture the Microsoft Foundry project overview with the Agents area selected. Hide tenant IDs, subscription IDs, personal data and unrelated projects.  
+> **Purpose:** Establishes the project boundary and where the agent is created.  
+> **Asset filename:** `images/01-01-foundry-project-and-agents-workspace.png`  
+> **Status:** Awaiting genuine capture; do not replace with an illustrative mock-up.
 
-In Microsoft Foundry, select the project and create an agent named `it-support-agent`. Choose a model deployment available in that project, then add the following instructions from the lab:
+> **Screenshot placeholder — 01-02: IT Support Agent configuration.**  
+> **Capture:** Capture the saved agent configuration showing its name, selected model deployment and instruction field. Do not expose secrets or private endpoint values.  
+> **Purpose:** Shows the model-and-instructions layer described in the chapter.  
+> **Asset filename:** `images/01-02-it-support-agent-configuration.png`  
+> **Status:** Awaiting genuine capture; do not replace with an illustrative mock-up.
+
+> **Screenshot placeholder — 01-03: Agent tools and knowledge attachments.**  
+> **Capture:** Capture the configured File Search and Code Interpreter tools, including the attached IT policy file and sample CSV where the interface displays them.  
+> **Purpose:** Connects the abstract tool layer to the actual lab configuration.  
+> **Asset filename:** `images/01-03-agent-tools-and-knowledge-attachments.png`  
+> **Status:** Awaiting genuine capture; do not replace with an illustrative mock-up.
+
+
+In Microsoft Foundry, open the intended project and create an agent named `it-support-agent`. Select a model deployment available to the project, then configure the following instructions from the exercise:
 
 ```text
 You are an IT Support Agent for Contoso Corporation.
@@ -120,135 +138,123 @@ Guidelines:
 - When creating tickets, collect all necessary information before proceeding
 ```
 
-Add **File Search** and attach `IT_Policy.txt`. Wait for indexing to finish. Add **Code Interpreter** and attach `system_performance.csv`. Save the agent.
+Add File Search and attach `IT_Policy.txt`. Wait for indexing to complete. Add Code Interpreter and attach `system_performance.csv`. Save the agent.
 
-Portal labels can change between product versions, so use the equivalent controls in the current Foundry experience if the UI differs.
+Record the configuration you actually deployed: project, agent name/version, model deployment, instruction revision, attached files, indexing status, and any model parameters you changed. The source discusses model parameters but does not establish one universally correct configuration. Evaluate settings against repeatable tasks.
 
-Before testing, record the configuration you actually used:
+Use equivalent controls in the current Foundry interface and confirm the saved configuration.
 
-- Project and agent name/version.
-- Selected model deployment.
-- Exact instruction text or revision.
-- File Search attachment and indexing status.
-- Code Interpreter attachment.
-- Temperature and Top P if you changed them.
+## 4. Follow a request through the agent
 
-The source discusses model parameters but does not establish a universally correct value for this example. Record your actual settings and evaluate behavior with repeatable tests rather than assuming one setting is always best.
+### Policy question: File Search
 
-## 4. Trace the request flow
+> **Screenshot placeholder — 01-04: Grounded policy response.**  
+> **Capture:** Capture the password-reset test result with the tool activity or citations/evidence panel visible, if available in the current interface.  
+> **Purpose:** Demonstrates retrieval-backed answering rather than a text-only response.  
+> **Asset filename:** `images/01-04-grounded-policy-response.png`  
+> **Status:** Awaiting genuine capture; do not replace with an illustrative mock-up.
 
-The agent's behavior should be tested against the task it is asked to perform.
 
-### Example A: policy question
-
-Prompt:
+Try:
 
 > What's the policy for password resets?
 
-Expected flow:
+The expected flow is that the request reaches the agent, File Search retrieves relevant passages from `IT_Policy.txt`, and the model uses that evidence to formulate the answer. Check the answer against the source file. A confident response is not proof that retrieval occurred or that the answer is grounded.
 
-1. The client sends the prompt to the configured agent.
-2. The agent uses File Search to retrieve relevant policy evidence.
-3. The model uses the retrieved evidence to formulate an answer.
-4. The client presents the response.
+### Data analysis: Code Interpreter
 
-Validate the answer against `IT_Policy.txt`; do not judge only by whether the response sounds confident.
-
-### Example B: data analysis
-
-Prompt:
+Try:
 
 > Can you analyze the system performance data and tell me if there are any concerning trends?
 
-Expected flow:
+The agent should use Code Interpreter to inspect the CSV and summarize the observed patterns. The supplied demonstration highlights high CPU and memory utilization. Treat those as findings from the sample dataset, not as universal thresholds or proof of a production incident.
 
-1. The request reaches the agent through the client.
-2. Code Interpreter analyzes the attached CSV.
-3. The analysis result is used to prepare the response.
-4. The client presents the findings.
+Then try:
 
-For a visualization request, Code Interpreter can also generate a chart. Check the actual output and file handling rather than assuming that a chart was created just because the agent describes one.
+> Create a chart showing CPU usage over time from the performance data.
 
-## 5. Validate the agent with repeatable tests
+Inspect the chart itself. Confirm that it represents the supplied data and that the client can retrieve or save the generated artifact. A text response saying that a chart was created does not prove that the file exists.
 
-The chapter demonstrates these four core tests. Run them first and record your observed results.
+## 5. Validate behavior, not just fluency
 
-| ID | Prompt from the lab | What to verify |
+Run the four core checks from the exercise and record the actual result:
+
+| ID | Prompt | Evidence to inspect |
 |---|---|---|
-| T01 | `What's the policy for password resets?` | File Search is used and the response matches the policy source. |
-| T02 | `How do I request new software?` | The answer is grounded in the software-request policy. |
-| T03 | `Can you analyze the system performance data and tell me if there are any concerning trends?` | Code Interpreter analyzes the CSV and the claims are supported by its output. |
-| T04 | `Create a chart showing CPU usage over time from the performance data` | A chart is generated from the supplied data and the output can be accessed. |
+| T01 | `What's the policy for password resets?` | File Search activity and the corresponding policy passage. |
+| T02 | `How do I request new software?` | Retrieved policy evidence and answer accuracy. |
+| T03 | `Can you analyze the system performance data and tell me if there are any concerning trends?` | Code Interpreter execution and data-supported findings. |
+| T04 | `Create a chart showing CPU usage over time from the performance data` | Generated chart and accessible output file. |
 
-The following are **additional practice checks**, not tests shown as executed in the chapter:
+The VS Code walkthrough also tests the policy for reporting a lost or stolen device. Use this as an additional grounding check. The demonstration initially observed web search rather than the intended File Search behavior; after saving and reopening the agent, the test used the policy file. This is a useful reminder to inspect the active configuration and tool activity rather than assuming that an unexpected answer has one particular cause.
 
-- Ask about a policy that is absent from the uploaded file and check whether the agent acknowledges the evidence gap.
-- Ask a follow-up question and verify that the response uses the intended conversation context.
-- Make and save a small configuration change, reopen the agent, and repeat T01 to check that you are testing the saved version.
+Record the agent version, prompt, expected behavior, observed response, evidence, pass/fail result, and retest outcome for each run.
 
-The VS Code demonstration also includes a question about the policy for reporting a lost or stolen device. Use it as an additional grounding check.
+When a test fails, check the active agent version, instructions, tool configuration, file attachment, indexing status, and actual tool activity. Change one variable at a time where practical, then rerun the same prompt.
 
-Record each run:
+## 6. Use the agent from Visual Studio Code
 
-```text
-Agent name/version:
-Date and environment:
-Test ID and prompt:
-Expected tool / behavior:
-Observed response:
-Source evidence or output inspected:
-Pass / fail:
-Issue and next change:
-Retest result:
-```
+> **Screenshot placeholder — 01-05: Foundry Toolkit resources view.**  
+> **Capture:** Capture the Foundry Toolkit extension in VS Code with project resources and the agent visible. The source transcript explicitly calls for this view.  
+> **Purpose:** Documents the VS Code development experience.  
+> **Asset filename:** `images/01-05-foundry-toolkit-resources-view.png`  
+> **Status:** Awaiting genuine capture; do not replace with an illustrative mock-up.
 
-When a test fails, check the selected agent version, instructions, attached file, indexing status, and tool configuration. Change one factor at a time where practical so that the cause of a regression remains understandable.
+> **Screenshot placeholder — 01-06: Agent tool catalog in VS Code.**  
+> **Capture:** Capture the extension tool catalog. The source transcript explicitly identifies this screenshot.  
+> **Purpose:** Shows how tools/resources are browsed in the extension.  
+> **Asset filename:** `images/01-06-agent-tool-catalog-in-vs-code.png`  
+> **Status:** Awaiting genuine capture; do not replace with an illustrative mock-up.
 
-## 6. Work with the agent from Visual Studio Code
+> **Screenshot placeholder — 01-07: Python client invoking the saved agent.**  
+> **Capture:** Capture the relevant client code and successful run output, with endpoint values and credentials redacted.  
+> **Purpose:** Connects the saved Foundry agent to an application client.  
+> **Asset filename:** `images/01-07-python-client-invoking-the-saved-agent.png`  
+> **Status:** Awaiting genuine capture; do not replace with an illustrative mock-up.
 
-The lab uses the Microsoft Foundry extension/toolkit in VS Code. Names and commands can vary by release; some lab UI labels may refer to AI Toolkit. Install the current Microsoft extension, sign in to Azure, select the intended project, refresh its resources, and open the agent in the available builder or playground.
 
-One practical lesson from the walkthrough is to save intended changes to Foundry before reopening and testing the agent. Otherwise, you may be testing a previously saved configuration rather than the one you just edited.
+The supplied lab uses the Microsoft Foundry Toolkit extension in VS Code. Some labels or older screenshots may still say AI Toolkit. Install the current Microsoft extension, sign in to Azure, select the intended project, refresh its resources, and open the saved agent in the available builder or playground.
 
-The lab's lost-or-stolen-device check is especially useful here: the observed answer used web search when the intended behavior was to use the policy document through File Search. The presenter saved the agent, reopened the latest version, and reran the same prompt to verify the behavior. Treat this as a configuration-validation lesson—not as proof that every unexpected answer is caused by version selection. Check the active version, tool configuration, attached/indexed source, and observed tool behavior, then rerun the same prompt after a change.
+The key workflow lesson is to save the intended changes before switching contexts. Reopen the saved agent and repeat the same prompt so that the test is against the version you expect.
 
-### 6.1 Python client responsibilities
+### Python client responsibilities
 
-The lab's Python client uses:
+The Python client separates server-side agent configuration from the application that invokes it. It uses:
 
-- `PROJECT_ENDPOINT` to identify the Foundry project.
-- `AGENT_NAME` to select the saved agent.
-- `DefaultAzureCredential` for Azure authentication.
-- `AIProjectClient` from the Azure AI Projects SDK to connect to the project.
-- The associated OpenAI client and Responses API flow used by the lab.
-- A conversation identifier to associate turns in the interactive client.
-- File-handling logic that saves generated charts and other outputs under `agent_outputs`.
+- `PROJECT_ENDPOINT` — identifies the Foundry project.
+- `AGENT_NAME` — selects the saved agent.
+- `DefaultAzureCredential` — obtains Azure credentials for the client.
+- `AIProjectClient` — connects to the Foundry project.
+- The associated OpenAI-compatible client and Responses API flow — sends requests to the selected agent.
+- A conversation identifier — associates turns in the interactive client.
+- File-handling logic — saves generated artifacts under `agent_outputs`.
 
-This illustrates a useful separation: Foundry stores the agent configuration, while the client application invokes the selected agent and handles the user-facing interaction and output files. The client code in the lab retrieves the configured agent and sends a request through the Responses API; the exact SDK calls can change, so use the current lab source as the executable reference.
+The client uses the project endpoint and selects the named agent; the agent configuration owns the model and tools. This reduces coupling to lower-level configuration.
 
-The following is a **shape-of-the-integration sketch**, not a drop-in replacement for the lab script. SDK constructor names and response handling should be checked against the package versions installed for your environment:
+The following is an integration outline, not a complete runnable script. Follow the current lab repository for exact SDK calls and response handling:
 
 ```python
 import os
 from azure.identity import DefaultAzureCredential
 from azure.ai.projects import AIProjectClient
 
-project = AIProjectClient(
-    endpoint=os.environ["PROJECT_ENDPOINT"],
-    credential=DefaultAzureCredential(),
-)
-
-agent = project.agents.get(agent_name=os.environ["AGENT_NAME"])
-
-# The lab then uses the associated OpenAI client / Responses API
-# with the selected agent and the user's prompt.
-# Follow the repository's current agent_with_functions.py for
-# the exact client wiring, response handling, and output saving.
+with DefaultAzureCredential() as credential:
+    project = AIProjectClient(
+        endpoint=os.environ["PROJECT_ENDPOINT"],
+        credential=credential,
+    )
+    # The lab obtains the associated OpenAI client, selects the
+    # configured agent, sends a request, and handles returned files.
 ```
 
-The lab's client also handles generated artifacts. For example, a chart produced during a Code Interpreter request is not merely descriptive text: the client code can save the returned file to `agent_outputs`. Verify that the expected file exists and opens, and do not assume that every response contains a downloadable artifact.
+Create `.env` from `.env.example` and configure your own values:
 
-From the lab's Python folder, the lab's Windows PowerShell setup is:
+```dotenv
+PROJECT_ENDPOINT=<your_project_endpoint>
+AGENT_NAME=it-support-agent
+```
+
+The lab's Windows PowerShell setup is:
 
 ```powershell
 python -m venv labenv
@@ -258,92 +264,74 @@ az login
 python agent_with_functions.py
 ```
 
-Create `.env` from `.env.example` and set the values for your own project:
+The client must handle files returned by Code Interpreter. Verify artifacts under `agent_outputs`. Never commit credentials or tokens.
 
-```dotenv
-PROJECT_ENDPOINT=<your_project_endpoint>
-AGENT_NAME=it-support-agent
-```
+## 7. Saving, publishing, and identity
 
-Do not copy another person's endpoint or commit credentials and access tokens to source control. Verify that generated artifacts appear under `agent_outputs` and correspond to the request you made.
+### Saving is not publishing
 
-## 7. Saving, publishing, and identity boundaries
+Saving records the agent configuration in the Foundry project so authorized project users can reopen and test it. Publishing as an Agent Application is a separate operation in the flow described by the source. It creates a managed application with an invocation endpoint and a distinct access boundary.
 
-### 7.1 Saving in a project is not the same as publishing
+Therefore, a successful save does not prove that an externally callable application has been published. Likewise, a published endpoint does not automatically grant every caller access to the project or its downstream resources. Endpoint routes, product labels, and API behavior are version-sensitive; verify the current documentation before implementing the integration.
 
-**Saving the agent** records its configuration in the Foundry project so it can be reopened, tested, and iterated on by appropriately authorized project users. In the lab workflow, save the latest configuration before closing or switching contexts, then reopen the agent and rerun the same validation prompt.
+### Caller identity and agent identity
 
-**Publishing as an Agent Application**, in the flow shown in the chapter, is a separate step that creates a managed application with an invocation endpoint and its own access boundary. It is not synonymous with saving the agent, and a saved agent is not automatically evidence of a published, externally invokable application. An external client can invoke the published application without every caller needing access to the full development project.
+The source describes two authorization boundaries for its Agent Application flow:
 
-Therefore, a successful save is not proof that an externally callable application has been published or that a caller can access it. Product labels, endpoint routes, and API behavior are version-sensitive; verify the current documentation when implementing an integration.
+1. **Caller-to-application:** the caller authenticates with Microsoft Entra ID and needs the appropriate role on the Agent Application resource. The lesson identifies Azure AI User for this flow and says API-key authentication is not supported there.
+2. **Agent-to-resource:** publishing creates a separate Entra agent identity. Project identity permissions do not automatically transfer; grant the published identity only the downstream permissions it needs.
 
-### 7.2 Caller identity versus agent identity
+These are source-specific product details and may evolve. Verify current role names and supported authentication modes before deployment.
 
-The chapter describes two distinct authorization boundaries for its Agent Application flow:
+For an invocation-time `403 Forbidden`, check caller authentication, role assignment, endpoint, and application. If invocation succeeds but downstream access fails, inspect the published agent identity's permissions.
 
-1. **Caller-to-application access.** The caller authenticates using Microsoft Entra ID. The chapter identifies the Azure AI User role on the Agent Application resource as the required caller role and states that API-key authentication is not supported for that particular flow.
-2. **Agent-to-resource access.** Publishing creates a separate Entra agent identity. Permissions assigned to a project identity do not automatically transfer to this published identity. If the published agent needs to access a downstream Azure resource, the published agent identity must have the required permissions there.
+### Conversation state
 
-These requirements are specific to the flow and product version described in the source; check the current product documentation before relying on them in production.
-
-A useful troubleshooting split is:
-
-- If invocation returns `403 Forbidden`, check the caller's authentication, role assignment, endpoint, and target application.
-- If invocation succeeds but the agent cannot access a downstream resource, inspect the published agent identity's permissions on that resource.
-
-Do not collapse these into one generic “agent permissions” problem. The caller and the running agent are different principals with different access needs.
-
-### 7.3 Conversation state
-
-For the published Agent Application flow described in the chapter, the endpoint uses a stateless Responses API pattern. A multi-turn client must manage and provide the conversation history or state required by that API flow. This is a scoped observation about the published endpoint described in the source; do not generalize it to every Foundry playground, agent runtime, or client pattern. Publishing an endpoint does not, by itself, mean that an application has durable conversational memory.
+For the published Agent Application flow described in the source, the endpoint uses a stateless Responses API pattern. A multi-turn client must manage and provide the conversation context or state required by that API. This is a scoped statement about the described endpoint, not a claim that every Foundry agent experience is stateless or that publishing creates durable memory automatically.
 
 ## 8. Architecture review
 
-Use these prompts to check your understanding of the design.
-
-1. **A policy answer sounds plausible but is not supported by the policy file.** What should you inspect?  
-   Check that the intended agent/version is active, File Search is configured, the file is attached and indexed, and the response used the retrieved evidence.
-
-2. **The agent describes a chart, but no chart is available.** What should you verify?  
-   Check Code Interpreter configuration and invocation, then inspect whether the chart was actually generated and whether the client saved or surfaced the artifact.
-
-3. **The project playground works, but the published application returns `403`.** What is the first distinction to make?  
-   Separate caller authorization to invoke the Agent Application from the agent's own downstream resource permissions. For an invocation-level `403`, start with caller authentication, role assignment, and endpoint selection.
-
-4. **The published agent can be invoked but cannot read a downstream Azure resource.** Whose access should you inspect?  
-   Inspect the published agent identity and its permissions on the target resource.
-
-5. **The instructions say to create an IT ticket, but no ticket tool is configured.** Can the agent create one reliably?  
-   No. Instructions describe expected behavior; an implemented capability and appropriate authorization are needed to perform the action.
-
-6. **Why should a multi-turn client not assume that a published endpoint retains conversation history?**  
-   The source's described endpoint uses a stateless Responses API pattern, so the client must manage the conversation state/history required by that API.
+- **A policy answer is plausible but unsupported.** Verify the active agent version, File Search configuration, file attachment and indexing, and retrieved evidence.
+- **The agent describes a chart but no file is available.** Inspect Code Interpreter activity and the client's artifact-download/save logic.
+- **The playground works but the published application returns 403.** Check caller identity and application role assignment first.
+- **The application can be invoked but cannot read a downstream resource.** Check the published agent identity's access to that resource.
+- **Instructions say to create a ticket but no ticket tool exists.** The agent cannot reliably perform the operation; an implemented, authorized capability is required.
+- **A multi-turn client loses context.** Check whether the selected API pattern requires the client to manage conversation state.
 
 ## 9. Completion checklist
 
 - [ ] Created the Foundry project and `it-support-agent`.
-- [ ] Recorded the selected model and agent instructions.
+- [ ] Recorded the model deployment and instruction revision.
 - [ ] Attached and indexed `IT_Policy.txt` for File Search.
 - [ ] Attached `system_performance.csv` to Code Interpreter.
 - [ ] Ran T01–T04 and recorded actual results.
-- [ ] Completed the additional grounding and saved-version checks.
-- [ ] Tested the agent in VS Code.
+- [ ] Tested the lost-or-stolen-device policy question in VS Code.
 - [ ] Ran the Python client with the correct project endpoint and Azure sign-in.
-- [ ] Verified the generated output under `agent_outputs`.
+- [ ] Verified generated artifacts under `agent_outputs`.
 - [ ] Explained the difference between saving and publishing.
 - [ ] Distinguished caller authorization from the published agent identity's downstream permissions.
-- [ ] Explained the client's conversation-state responsibility for the described stateless API flow.
 
-## 10. Source alignment and references
+## References and source alignment
 
-This chapter is grounded in the supplied chapter **Develop AI agents with Microsoft Foundry and Visual Studio Code**, including its single-agent overview, IT Support Agent configuration, File Search and Code Interpreter setup, playground tests, VS Code client, publication flow, and identity guidance.
+This chapter is grounded in the supplied learning material **Develop AI agents with Microsoft Foundry and Visual Studio Code** and its associated `mslearn-ai-agents` lab. The IT Support Agent, File Search and Code Interpreter setup, four core prompts, VS Code workflow, Python client responsibilities, publishing discussion, and identity boundaries follow that material. The architecture framing and validation record are editorial organization; they do not claim that additional tests were executed.
 
-T01–T04 are the core tests demonstrated by the source. The additional practice checks and architecture review questions are learning exercises; they are not claims that the lab ran those tests. SDK methods, extension names, role requirements, endpoint behavior, and preview features may change. Verify current product documentation before using the flow in a production system.
+- [Microsoft Learning: mslearn-ai-agents](https://github.com/MicrosoftLearning/mslearn-ai-agents)
+- [Microsoft Foundry documentation](https://learn.microsoft.com/azure/ai-foundry/)
 
-- [Develop AI agents with Microsoft Foundry and Visual Studio Code — Microsoft Learn](https://learn.microsoft.com/en-us/training/modules/develop-ai-agents-azure-vs-code/)
-- [MicrosoftLearning/mslearn-ai-agents — lab repository](https://github.com/MicrosoftLearning/mslearn-ai-agents)
-- [Sample IT policy file](https://raw.githubusercontent.com/MicrosoftLearning/mslearn-ai-agents/main/Labfiles/01-build-agent-portal-and-vscode/IT_Policy.txt)
-- [Sample system performance CSV](https://raw.githubusercontent.com/MicrosoftLearning/mslearn-ai-agents/main/Labfiles/01-build-agent-portal-and-vscode/system_performance.csv)
+## Quick Revision
+
+- An agent combines a model, task-oriented instructions, configured tools, and a runtime that coordinates tool use.
+- The model can request a tool call; the runtime and tool implementation execute it under application policy.
+- File Search retrieves evidence from attached and indexed content; Code Interpreter analyzes supplied data and can generate artifacts.
+- Instructions guide behavior but do not implement capabilities or enforce authorization.
+- A client application authenticates, invokes the selected agent, manages required conversation context, and handles returned files.
+- Saving an agent in a project is distinct from publishing an Agent Application.
+- Caller-to-application access and published-agent-to-resource access are separate identity boundaries.
+- Validate answers against source evidence and inspect generated files rather than relying on fluent text alone.
+
+## Chapter navigation
+
+- Next: [02. Integrating Custom Tools into AI Agents](02-integrating-custom-tools-into-ai-agents.md)
 
 > **Enterprise AI Engineering Handbook**
 >

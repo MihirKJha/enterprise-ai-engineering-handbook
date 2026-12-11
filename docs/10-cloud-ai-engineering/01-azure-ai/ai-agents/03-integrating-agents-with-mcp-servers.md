@@ -1,18 +1,16 @@
 ---
-title: "03. Integrating Agents with MCP Servers"
+title: "Integrating Agents with MCP Servers"
 description: >
-  Learn how Model Context Protocol servers expose tools to AI agents, how clients
-  discover and invoke those tools, and how to choose between client-managed MCP
-  sessions and Microsoft Foundry's remote MCP tool integration. Covers authentication,
-  allow-listed tools, approval workflows, local inventory-server examples, failure
-  boundaries, and production security guidance.
+  Learn how Model Context Protocol servers publish tools, how agents discover and
+  invoke them, and how to choose between Microsoft Foundry-managed remote MCP
+  integration and a client-managed MCP session. Covers approvals, identity,
+  schemas, local inventory tools, and production security.
 keywords:
   - Model Context Protocol
   - MCP tools for AI agents
   - MCP server architecture
   - MCP client
   - Microsoft Foundry agents
-  - Azure AI Agent Service
   - dynamic tool discovery
   - MCP authentication
   - MCP approval workflow
@@ -21,70 +19,52 @@ keywords:
   - stdio transport
   - remote MCP server
   - tool invocation security
-  - agent tool integration
 ---
 
 # 03. Integrating Agents with MCP Servers
 
-## 1. Purpose and scope
+> **Visual production note:** Screenshot callouts in this chapter are intentional capture placeholders. The original source transcript identifies some specific screenshots, but the supplied image packages do not contain verified matching captures for these workflows. Capture the real current interface before publication.
 
-Model Context Protocol (MCP) gives an agent a standard way to discover and invoke tools exposed by an MCP server. Instead of manually describing every external function inside an agent application, a client can retrieve a server's tool catalog and adapt the available tool definitions to the agent runtime.
+Model Context Protocol (MCP) standardizes how a client connects to a server that exposes tools. For an agent application, this creates a reusable integration boundary: the server publishes a tool catalog, the client discovers the available operations, and the agent can request a selected tool when it is relevant to the task.
 
-This chapter follows the supplied *Integrate MCP Tools with Azure AI Agents* transcript and lab. Its core is the two integration paths demonstrated by the source—not a general survey of every MCP capability. It covers:
+This chapter follows the supplied **Integrate MCP Tools with Azure AI Agents** learning material. It focuses on the two paths demonstrated there: connecting a Foundry agent to a remote MCP server through the Foundry MCP tool integration, and building a local FastMCP inventory server that a Python client starts and connects to over stdio.
 
-- MCP's client-server boundary and the tool catalog.
-- Dynamic tool discovery and invocation.
-- Two integration paths demonstrated in the source: a remote MCP tool handled by Microsoft Foundry, and a locally launched MCP server connected through a client session and function wrappers.
-- Authentication to Foundry and credentials/headers required at the MCP boundary.
-- Tool allow-listing, approval requests, and the difference between asking for approval and automatically approving.
-- A retail inventory example that exposes inventory and weekly-sales tools.
+By the end, you should be able to:
 
-This is an MCP integration chapter, not a general introduction to custom functions, RAG, workflows, or agent-to-agent communication. The previous chapter's general custom-tool validation and test design remains relevant, but this chapter concentrates on the additional MCP protocol and connection boundaries.
+- Explain the roles of the MCP server, MCP client, agent, and host application.
+- Trace discovery and invocation of a server-published tool.
+- Distinguish Foundry-managed remote MCP from a client-managed MCP session.
+- Explain how the source example handles remote MCP approval requests.
+- Build the shape of a local FastMCP server and discover its tools.
+- Separate authentication, authorization, approval, and input validation.
 
-## 2. Learning objectives
-
-After this chapter, you should be able to:
-
-1. Explain the responsibilities of an MCP server, MCP client, and agent.
-2. Trace tool discovery from a server catalog to tools usable by an agent.
-3. Distinguish remote MCP integration managed by Foundry from a client-managed MCP session.
-4. Connect to a remote server with `MCPTool`, configure headers, and handle an approval request.
-5. Create a small FastMCP server and discover/call its tools through `ClientSession`.
-6. Identify which security controls belong at the agent, MCP client, MCP server, and downstream service boundaries.
-
-## 3. MCP architecture
-
-### 3.1 Main components
+## 1. MCP architecture
 
 | Component | Responsibility | Important boundary |
 |---|---|---|
-| **MCP server** | Publishes a catalog of tools, descriptions, and input definitions; handles tool execution. | It is the authority for what it exposes, but must still enforce its own authorization and input rules. |
-| **MCP client** | Establishes a session, discovers tools, and invokes a selected tool. | It controls how a server is connected to and how returned tools are adapted to the host application. |
-| **Agent runtime** | Uses the available tool descriptions to decide whether a tool is relevant to a user request. | Model-selected intent is not an authorization decision. |
-| **Host application / Foundry** | Creates the agent, manages the conversation, routes tool calls, and handles approval responses where configured. | It should enforce policy rather than blindly trusting model output. |
-| **Downstream API or system** | Performs the actual operation, such as reading inventory or querying documentation. | Authorization, business rules, and audit logging should be enforced here as well. |
+| MCP server | Publishes tool names, descriptions, input schemas, and handles tool execution. | Must enforce authorization and business rules for its operations. |
+| MCP client | Establishes a session, discovers tools, and invokes selected tools. | Controls the connection and how tools are adapted to the host runtime. |
+| Agent runtime | Uses the available tool descriptions to decide whether a tool may help. | Model-selected intent is not permission to execute. |
+| Host application / Foundry | Creates the agent, manages the conversation, routes calls, and handles approval responses where configured. | Must enforce application policy rather than blindly trust model output. |
+| Downstream service | Performs the actual operation, such as retrieving documentation or inventory. | Should enforce resource-level authorization and audit requirements. |
 
-MCP standardizes tool discovery and invocation; it does not automatically make a tool safe, authorize a user, or guarantee that the server's output is trustworthy.
-
-### 3.2 End-to-end flow
+MCP standardizes discovery and invocation; it does not automatically make a tool safe, authorize a user, or guarantee that a server's output is trustworthy.
 
 ```mermaid
 sequenceDiagram
     autonumber
-    participant U as User
+    actor U as User
     participant A as Agent / Host
     participant C as MCP Client
     participant S as MCP Server
     participant D as Downstream Service
-
     U->>A: Ask a question or request an action
-    A->>C: Make available discovered tool definitions
-    C->>S: Initialize session / connect
+    C->>S: Connect and initialize session
     C->>S: List tools
-    S-->>C: Tool names, descriptions, input schemas
-    C-->>A: Register or adapt tool definitions
-    A->>A: Select a candidate tool
-    A->>C: Invoke tool with arguments
+    S-->>C: Names, descriptions, input schemas
+    C-->>A: Register or adapt available tools
+    A->>A: Select a relevant tool
+    A->>C: Invoke with arguments
     C->>S: Call tool
     S->>D: Execute operation
     D-->>S: Result
@@ -93,66 +73,62 @@ sequenceDiagram
     A-->>U: Explain result in context
 ```
 
-The diagram shows the logical sequence. Implementations can differ in which component performs each step. In the Foundry-managed remote MCP path, Foundry handles the MCP tool invocation and the host application handles any approval requests. In the client-managed path, application code explicitly lists tools, wraps them, dispatches function calls, and sends results back to the model.
+This is the logical sequence. In a Foundry-managed remote integration, Foundry handles the MCP invocation and the host handles approval requests. In the client-managed lab, application code explicitly lists tools, wraps them, dispatches function calls, and sends results back to the model.
 
-### 3.3 Why dynamic discovery matters
+### Why dynamic discovery helps
 
-The source emphasizes four benefits:
+The source emphasizes scalability, modularity, maintainability, and flexibility. A server can own and update its tool catalog without requiring every consuming agent to duplicate each implementation. The client can discover the available operations and adapt them to its runtime.
 
-- **Scalability:** add or update server-side tools without manually duplicating every tool definition in each agent.
-- **Modularity:** keep the agent focused on task reasoning while the server owns tool implementation.
-- **Maintainability:** centralize tool descriptions and implementation.
-- **Flexibility:** connect agents to different servers and tool catalogs as needed.
+That flexibility also creates a governance requirement. Do not automatically expose every discovered tool. Review the catalog, apply an allow-list appropriate to the agent's task, and enforce access again when the server receives a call.
 
-Discovery is not the same as permission. A server may advertise a tool, but the host should expose only the subset appropriate for the agent and user, and the server must still enforce access at invocation time.
+## 2. Choose between the two source integration patterns
 
-## 4. Two integration models in the source
-
-The transcript demonstrates two distinct patterns. Choose deliberately; they are alternatives, not steps that must always be combined.
-
-| Decision | Foundry-managed remote MCP tool | Client-managed MCP session |
+| Decision | Foundry-managed remote MCP | Client-managed MCP session |
 |---|---|---|
-| Typical server location in source | Remote HTTP endpoint, such as the Microsoft Learn MCP endpoint | Local server process launched by the client using stdio in the lab |
-| Discovery and invocation | Foundry's MCP tool integration manages the remote MCP interaction | Application uses `session.list_tools()` and `session.call_tool()` |
-| Tool registration | Add an `MCPTool` to the agent definition | Convert discovered MCP tools into function-tool definitions and wrappers |
-| Approval | MCP approval requests are returned to the host for handling | Lab has a simplified auto-approval path for function calls; approval is not inherently provided by MCP client wrapping |
-| Best fit | Remote MCP server supported by the Foundry integration | Custom host/runtime logic, local development, or an integration that needs explicit client-side control |
-| Main engineering concern | Correct server URL, headers, allowed tools, approval policy, and service-side access | Correct schema mapping, dispatch, lifecycle management, errors, and result conversion |
+| Source example | Remote Microsoft Learn MCP endpoint | Local inventory server started by the client over stdio |
+| Discovery and invocation | Configured through Foundry's MCP tool integration | Application calls `session.list_tools()` and `session.call_tool()` |
+| Agent registration | Add an `MCPTool` to the agent definition | Adapt discovered MCP tools into function-tool definitions and wrappers |
+| Approval | Host processes MCP approval requests returned by the response | Lab's function-call wrapper is client-managed; it does not automatically provide a human approval system |
+| Main concern | Server URL, headers, approval policy, allowed tools, and service access | Schema mapping, dispatch, result conversion, process/session lifecycle, and errors |
 
-**Important source distinction:** the source's remote example uses an `MCPTool` object and an approval-response loop. The local example explicitly starts a process, creates `ClientSession`, calls `list_tools()`, creates wrappers around `call_tool()`, and dispatches function calls. Do not imply that the local wrapper pattern is required when Foundry directly manages a remote MCP tool.
+These are alternatives for different execution boundaries, not consecutive stages that every application must implement.
 
-## 5. Path A — connect to a remote MCP server through Foundry
+## 3. Path A — connect to a remote MCP server through Foundry
 
-### 5.1 Configuration concepts
+> **Screenshot placeholder — 03-01: Remote MCP server registration.**  
+> **Capture:** Capture the remote MCP server label, URL and approval setting in the agent configuration/code. Redact tokens and headers.  
+> **Purpose:** Shows the remote-server integration boundary.  
+> **Asset filename:** `images/03-01-remote-mcp-server-registration.png`  
+> **Status:** Awaiting genuine capture; do not replace with an illustrative mock-up.
 
-The source's remote example uses:
+> **Screenshot placeholder — 03-02: MCP approval request and decision.**  
+> **Capture:** Capture an approval request and the corresponding explicit approval/denial decision, with request identifiers redacted where appropriate.  
+> **Purpose:** Makes the approval round trip concrete.  
+> **Asset filename:** `images/03-02-mcp-approval-request-and-decision.png`  
+> **Status:** Awaiting genuine capture; do not replace with an illustrative mock-up.
 
-- A unique `server_label` such as `api-specs`.
-- A `server_url`, demonstrated with `https://learn.microsoft.com/api/mcp`.
-- `require_approval="always"` to require a decision before invocation.
-- `DefaultAzureCredential` for the application's access to the Foundry project.
-- A Foundry project client and OpenAI-compatible client to create the agent and manage the conversation.
 
-An MCP server may also require its own authentication. The source notes that custom headers can carry API keys, OAuth tokens, or other required header values. Authentication to Foundry and authentication to the MCP server are separate trust boundaries: successfully creating a Foundry client does not prove that the remote MCP server will accept the request.
+### Configuration
 
-### 5.2 Minimal integration shape
+The remote example uses a `server_label` such as `api-specs`, the URL `https://learn.microsoft.com/api/mcp`, `require_approval="always"`, `DefaultAzureCredential`, and `AIProjectClient` with its associated OpenAI-compatible client.
 
-The following is an illustrative structure aligned with the transcript's SDK pattern. Verify class imports and parameter names against the installed Microsoft Foundry SDK version before running it.
+Foundry authentication and MCP-server authentication are different trust boundaries. A successful `DefaultAzureCredential` flow to the Foundry project does not prove that an arbitrary remote MCP server will accept the request. The source also discusses custom headers for server-specific API keys or tokens.
+
+### Register the remote tool
+
+Illustrative registration pattern; verify imports and parameter names against your installed SDK before execution.
 
 ```python
 from azure.identity import DefaultAzureCredential
 from azure.ai.projects import AIProjectClient
-from azure.ai.agents.models import MCPTool, PromptAgentDefinition
+from azure.ai.projects.models import PromptAgentDefinition, MCPTool
 
 project_endpoint = "<FOUNDRY_PROJECT_ENDPOINT>"
 model_deployment = "<MODEL_DEPLOYMENT_NAME>"
 
 with (
     DefaultAzureCredential() as credential,
-    AIProjectClient(
-        endpoint=project_endpoint,
-        credential=credential,
-    ) as project_client,
+    AIProjectClient(endpoint=project_endpoint, credential=credential) as project_client,
 ):
     mcp_tool = MCPTool(
         server_label="api-specs",
@@ -165,29 +141,30 @@ with (
         definition=PromptAgentDefinition(
             model=model_deployment,
             instructions=(
-                "Use the documentation MCP server when current "
-                "Microsoft documentation is needed. Cite the source "
-                "of factual answers when the tool provides one."
+                "Use the Microsoft Learn MCP server when current Microsoft "
+                "documentation is needed. Explain the source of factual answers."
             ),
             tools=[mcp_tool],
         ),
     )
 ```
 
-This snippet demonstrates registration, not a complete runnable application. The source transcript continues by creating a conversation, sending a prompt, processing approval requests, and submitting approval responses.
+This registers the tool; it is not a complete chat application. The source continues by creating a conversation, sending a request through the Responses API, inspecting the response for approval requests, and submitting the corresponding approval response.
 
-### 5.3 Approval is an explicit host decision
+### Handle approval requests explicitly
 
-In the remote example, the host inspects the response for items of type `mcp_approval_request`. Each request identifies the server/tool context and has an ID. The host sends an `mcp_approval_response` with the matching approval request ID and an `approve` boolean, then continues the response flow.
+In the remote example, the host inspects response items for `mcp_approval_request`. It then submits an `mcp_approval_response` containing the matching approval request ID and an `approve` decision. The source loops because a response may contain multiple approval requests across tool steps.
+
+The core control flow is:
 
 ```python
-# Illustrative approval decision logic, not a complete SDK program.
+# Illustrative decision flow; obtain_human_decision is application code.
 for item in response.output:
     if item.type == "mcp_approval_request":
         if item.server_label != "api-specs":
-            raise RuntimeError("Approval request from an unexpected server")
+            raise RuntimeError("Unexpected MCP server")
 
-        approved = await obtain_human_decision(
+        approved = obtain_human_decision(
             server_label=item.server_label,
             request_id=item.id,
         )
@@ -201,49 +178,60 @@ for item in response.output:
         )
 ```
 
-`obtain_human_decision` is a placeholder for a real user interface or policy service. It is intentionally not implemented here.
+`obtain_human_decision` is intentionally a placeholder. A real application needs a user interface or policy service that presents enough context for an informed decision.
 
-**Do not copy the transcript's simulated approval as a production policy.** The video demo approves the known server to illustrate the round trip; the exercise also demonstrates automatic approval. Automatically approving every request removes the human approval boundary. Production behavior should be explicit, narrowly scoped, logged, and fail closed when a decision cannot be obtained.
+The lesson demonstrates automatic approval to show the round trip. Do not copy that behavior as a general production policy. Automatically approving every request removes the intended review boundary. Use an explicit, narrowly scoped policy; log the decision; and fail closed if the approval decision cannot be obtained.
 
-### 5.4 Approval modes and least privilege
+### Approval is not authorization
 
-The supplied module describes `require_approval` values `always` and `never` for the Azure MCP tool object, and says `always` is the default when no value is supplied. The earlier description also presents a boolean-style explanation. Treat the exact accepted values as SDK-version-dependent and check the version you deploy.
+The supplied material describes `require_approval` values such as `always` and `never`, while also containing a boolean-style explanation. Treat the accepted values and defaults as SDK-version-dependent and check the actual version you deploy.
 
-| Policy | Behavior | Use carefully |
-|---|---|---|
-| `always` | Require an approval decision for each tool invocation. | Appropriate where actions or access require review. Make the approval meaningful by showing the requested tool and context. |
-| `never` | Do not pause for an approval response. | Use only where tool access is intentionally delegated and the server's own authorization and limits are sufficient. |
+Even when a user approves a request, the MCP server and downstream system must still verify that the caller is allowed to perform the operation. Approval records a decision; authorization evaluates access rights. Neither replaces input validation or business-rule enforcement.
 
-Approval is not a substitute for authorization. A user may approve an action they are not entitled to perform; the MCP server and downstream service must still reject unauthorized requests.
+### Headers and secrets
 
-### 5.5 Header and secret handling
+The source discusses custom headers and an `update_headers` flow for supplying credentials required by the remote server. Apply standard secret-handling practices:
 
-The source notes that MCP custom headers can supply authentication keys, OAuth tokens, or other server-required headers, and references `update_headers` in the Foundry MCP tool flow.
-
-Production rules:
-
-- Keep tokens in a secret store or managed identity flow where supported; do not commit credentials to source control.
-- Avoid printing authorization headers or secrets in logs.
-- Scope credentials to the smallest required server and operations.
+- Store tokens in a secret store or supported managed identity flow; do not commit them to source control.
+- Redact authorization headers from logs.
+- Scope credentials to the smallest set of servers and operations.
 - Handle token expiry and renewal according to the identity provider's contract.
-- Do not forward a user's bearer token to a different server unless the trust and delegation design explicitly permits it.
-- Validate the server endpoint and TLS configuration; treat a server URL as a security-sensitive configuration value.
-- Keep secrets separate from the model's prompt and tool arguments.
+- Do not forward a user's bearer token to another server without an explicit delegation design.
+- Validate the server endpoint and TLS configuration.
 
-The source's `DefaultAzureCredential` is for authenticating the Python application to Azure/Foundry. It is not a universal authentication mechanism for every arbitrary MCP server.
+`DefaultAzureCredential` in the sample authenticates the Python application to Azure/Foundry. It is not a universal credential for every remote MCP server.
 
-## 6. Path B — build a local MCP server and connect with a client
+## 4. Path B — create a local MCP server
 
-The second source path creates a custom inventory MCP server with `FastMCP` and connects to it using an MCP client session. In the lab, the client starts the server process through standard input/output (stdio), discovers tools, adapts them to function tools, and routes agent calls to the MCP session. This is a local-development transport pattern; the transcript explicitly notes that a production server would commonly run separately.
+> **Screenshot placeholder — 03-03: FastMCP inventory server implementation.**  
+> **Capture:** Capture the local FastMCP server definition and its inventory/weekly-sales tool declarations.  
+> **Purpose:** Shows how the server exposes a tool catalog.  
+> **Asset filename:** `images/03-03-fastmcp-inventory-server-implementation.png`  
+> **Status:** Awaiting genuine capture; do not replace with an illustrative mock-up.
 
-### 6.1 Server-side tool definitions
+> **Screenshot placeholder — 03-04: MCP client tool discovery.**  
+> **Capture:** Capture the client session listing the tools discovered from the local MCP server.  
+> **Purpose:** Demonstrates dynamic discovery instead of manually repeating every tool schema.  
+> **Asset filename:** `images/03-04-mcp-client-tool-discovery.png`  
+> **Status:** Awaiting genuine capture; do not replace with an illustrative mock-up.
 
-The source lab uses `from fastmcp import FastMCP`, creates `FastMCP(name="Inventory")`, and defines two tools:
+> **Screenshot placeholder — 03-05: MCP tool invocation and returned result.**  
+> **Capture:** Capture a successful invocation and result from the discovered inventory tool.  
+> **Purpose:** Shows the client/server execution path end to end.  
+> **Asset filename:** `images/03-05-mcp-tool-invocation-and-returned-result.png`  
+> **Status:** Awaiting genuine capture; do not replace with an illustrative mock-up.
 
-- `get_inventory_levels`: returns current stock levels.
-- `get_weekly_sales`: returns weekly sales statistics.
 
-A simplified server illustrates the concept:
+The second source path creates a small retail inventory server using `FastMCP`. The server exposes two tools:
+
+- `get_inventory_levels` — returns sample stock levels.
+- `get_weekly_sales` — returns sample weekly sales statistics.
+
+The lab starts the server process from the client using standard input/output (stdio). The source explicitly notes that a production server would commonly run separately; stdio is used here to simplify local development.
+
+### Define the server tools
+
+The source uses `FastMCP` and registers functions with the `@mcp.tool()` decorator. A simplified outline is:
 
 ```python
 from fastmcp import FastMCP
@@ -260,283 +248,148 @@ INVENTORY = {
 
 WEEKLY_SALES = {
     "Moisturizer": 18,
-    "Shampoo": 21,
-    "Skin Serum": 17,
+    "Shampoo": 22,
+    "Skin Serum": 19,
     "Body Spray": 3,
     "Cleanser": 4,
 }
 
 @mcp.tool()
-def get_inventory_levels() -> dict[str, int]:
-    """Return current inventory levels for all products."""
+def get_inventory_levels() -> dict:
+    """Return sample inventory quantities by product."""
     return INVENTORY
 
 @mcp.tool()
-def get_weekly_sales() -> dict[str, int]:
-    """Return weekly sales totals for all products."""
+def get_weekly_sales() -> dict:
+    """Return sample weekly sales by product."""
     return WEEKLY_SALES
 
 if __name__ == "__main__":
-    # Keep protocol messages on stdout clean when using stdio transport.
     mcp.run(show_banner=False)
 ```
 
-This is a source-aligned illustrative server based on the lab's inventory/sales example. It uses in-memory sample data, not a real inventory database. The tool names and `show_banner=False` startup are aligned with the lab; the data dictionaries are compact examples rather than a verbatim reproduction of every lab line. The tools take no arguments in this version, so their schemas are intentionally simple.
+The sample values and business thresholds are instructional data, not a real inventory policy. In the stdio example, `show_banner=False` prevents startup text from being written to stdout, where it could interfere with protocol messages. Send diagnostics to stderr or a structured logging destination instead.
 
-### 6.2 Client connection and discovery
+### Connect and discover tools
 
-The source uses `StdioServerParameters`, `stdio_client`, `ClientSession`, and an `AsyncExitStack` to manage the local process and session. The essential sequence is:
+The lab's client uses `ClientSession`, `StdioServerParameters`, and `stdio_client`. It starts the local process, creates a session, initializes it, and lists the available tools.
 
 ```python
-from contextlib import AsyncExitStack
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
-async def connect_to_server(exit_stack: AsyncExitStack):
-    server_params = StdioServerParameters(
-        command="python",
-        args=["inventory_server.py"],
-    )
+# Inside an async function and an AsyncExitStack-managed lifecycle:
+stdio_transport = await exit_stack.enter_async_context(
+    stdio_client(server_params)
+)
+read_stream, write_stream = stdio_transport
 
-    stdio_transport = await exit_stack.enter_async_context(
-        stdio_client(server_params)
-    )
-    read_stream, write_stream = stdio_transport
+session = await exit_stack.enter_async_context(
+    ClientSession(read_stream, write_stream)
+)
+await session.initialize()
 
-    session = await exit_stack.enter_async_context(
-        ClientSession(read_stream, write_stream)
-    )
-    await session.initialize()
-
-    discovered = await session.list_tools()
-    tools = discovered.tools
-
-    print("Connected tools:", [tool.name for tool in tools])
-    return session, tools
+response = await session.list_tools()
+tools = response.tools
+print("Discovered tools:", [tool.name for tool in tools])
 ```
 
-This shows the lifecycle, not every detail needed by the lab's full client application. Use the Python executable from the active environment where appropriate, and make sure the process arguments point to the intended server file. The async exit stack is important because it gives the transport and session a defined cleanup lifetime.
+This fragment assumes that `server_params` and `exit_stack` have already been created and that the code runs inside an asynchronous function. It illustrates the source's connection and discovery sequence rather than a complete application.
 
-The source uses stdio because the client starts the local server process. It explicitly notes that in a standard production setup, a server would often run separately. A remote MCP server instead needs a network endpoint and a suitable transport/authentication configuration.
+### Adapt MCP tools to the agent runtime
 
-### 6.3 What discovery returns
+The lab then wraps each discovered MCP tool in an asynchronous Python function that calls `session.call_tool()`. It creates function-tool definitions for the agent and maps returned function calls to those wrappers.
 
-`session.list_tools()` returns the server's advertised tool definitions, including names, descriptions, and input schemas. The client can use that catalog to build wrappers:
+Conceptually:
 
 ```python
+# Illustrative adapter pattern; map the actual discovered input schema.
 def make_tool_func(session, tool_name):
     async def tool_func(**kwargs):
         return await session.call_tool(tool_name, kwargs)
 
     tool_func.__name__ = tool_name
     return tool_func
+
+functions_dict = {
+    tool.name: make_tool_func(session, tool.name)
+    for tool in tools
+}
 ```
 
-This pattern makes the call dynamic: the wrapper closes over the MCP tool name and forwards arguments to `session.call_tool()`. A complete host still needs to map the discovered input schema into the agent's function-tool schema and map the tool result into the format expected by the agent SDK.
+The source lab builds `FunctionTool` definitions and processes model `function_call` items. For each call, it reads the function name and JSON arguments, invokes the corresponding wrapper, then returns a `FunctionCallOutput` using the original `call_id`.
 
-### 6.4 Local invocation flow
+One important limitation in the lab snippet is that the displayed function-tool schema uses an empty `properties` object. That is only suitable for a tool that truly takes no arguments. A reusable adapter must translate the discovered MCP input schema into the agent runtime's function schema and validate the arguments before invoking the server. Do not discard real tool parameters during adaptation.
 
-The source's local lab then:
+The client must also handle the actual MCP result structure. Do not assume every result has a non-empty `content[0].text`; validate content types and handle tool errors, empty responses, and structured content deliberately.
 
-1. Creates an MCP server process and initializes a client session.
-2. Lists the available tools.
-3. Builds an async Python wrapper for each discovered tool.
-4. Creates `FunctionTool` definitions and registers them with the agent.
-5. Processes model `function_call` items, parses their JSON arguments, invokes the matching wrapper, and creates `FunctionCallOutput` items with the original `call_id`.
-6. Sends those tool outputs back to the model using the previous response ID.
-7. Continues the conversation, allowing prompts about inventory, restocking, clearance, and best-selling products.
+## 5. Security and operational boundaries
 
-The `call_id` association is essential: each result must be correlated with the function call that produced it. Do not return an output under a different call ID.
-
-### 6.5 A significant limitation in the supplied lab snippet
-
-The transcript's local lab constructs `FunctionTool` definitions with an empty `properties` object even though the tools were discovered from the MCP catalog. That is only suitable for the particular no-argument inventory tools if the SDK accepts that exact shape. It is not a general schema-mapping implementation for arbitrary MCP tools.
-
-For a reusable client, derive the agent's tool schema from each discovered MCP tool's actual input schema, preserve required fields and descriptions, and verify that the schema complies with the agent API's supported JSON Schema subset. Fail closed when a schema cannot be represented faithfully; do not silently replace it with an empty schema.
-
-## 7. Tool security boundaries
-
-MCP makes integration reusable; it does not remove the need to design a security model.
-
-### 7.1 Defense in depth
-
-| Layer | Controls to apply |
-|---|---|
-| Agent definition | Register only intended servers/tools; use precise instructions; avoid giving a broad catalog to an agent that needs only a small subset. |
-| Host application | Check server identity/label; enforce approval policy; correlate request IDs; handle refusal, cancellation, timeout, and errors. |
-| MCP client | Validate the discovered catalog and input schemas; restrict server endpoints; handle session lifecycle; sanitize logs. |
-| MCP server | Authenticate callers where supported; authorize each tool and resource; validate all arguments; apply rate limits and bounded execution. |
-| Downstream service | Enforce business permissions and invariants again; audit sensitive operations; do not rely on the model or approval UI as the only guard. |
-| Operations | Monitor failures, latency, unexpected tool additions, permission changes, and unusual invocation volume. |
-
-### 7.2 Tool discovery is a trust decision
-
-Because a client can discover new tools without redeploying the agent, a server-side catalog change can change what the agent is capable of doing. That is an operational advantage and a supply-chain/security consideration.
-
-Recommended controls:
-
-- Use an explicit `allowed_tools` list when the integration supports it.
-- Review and version tool contracts for production servers.
-- Alert on unexpected tool additions, removals, or schema changes.
-- Do not assume a discovered tool is safe merely because it is described by the server.
-- Separate read-only tools from tools that modify data or trigger external side effects.
-- Use separate credentials and policies for development, staging, and production.
-- Require a human decision or a deterministic policy gate for sensitive actions.
-
-The source's remote MCP documentation lists `allowed_tools` as an optional parameter. Exact support and behavior must be confirmed for the deployed SDK/API version.
-
-### 7.3 Approval versus authorization
-
-- **Approval** answers: “Should this proposed invocation proceed in this context?”
-- **Authentication** answers: “Which identity is connecting?”
-- **Authorization** answers: “Is that identity allowed to perform this operation on this resource?”
-- **Validation** answers: “Are the supplied arguments well-formed and within permitted bounds?”
-
-These are separate controls. A secure implementation may need all four.
-
-## 8. Operational behavior and failure handling
-
-The source focuses on the successful discovery/invocation path. The following is additional engineering guidance for making that path reliable in a service:
-
-- **Connection failure:** fail initialization clearly; do not report the agent as ready if the required MCP server is unreachable.
-- **Discovery failure:** do not register a partial or unvalidated tool catalog as though it were complete.
-- **Schema mismatch:** reject incompatible tools and record a safe diagnostic; avoid dispatching unknown arguments.
-- **Tool failure:** return a bounded, structured error to the agent; do not expose credentials, stack traces, or internal hostnames.
-- **Timeout/cancellation:** apply a deadline to each tool invocation and propagate cancellation when supported. Confirm whether the underlying operation actually stops.
-- **Approval denial:** send a denial response where the protocol/API requires it; do not treat absence of approval as consent.
-- **Multiple calls:** process every call independently, preserve each call ID, and avoid confusing results from concurrent calls.
-- **Session cleanup:** close client sessions and transports even when the agent run raises an exception.
-- **Retries:** retry only operations whose semantics make retry safe; a timed-out write may have completed remotely.
-- **Observability:** log server label, tool name, duration, outcome, and correlation ID, while redacting secrets and sensitive arguments.
-
-A practical result envelope for a client wrapper can include `ok`, `result`, and a safe `error` code. Keep the envelope consistent, and document whether tool results are text, structured content, or both. Do not assume `result.content[0].text` exists for every possible tool result without checking the returned content type and length.
-
-## 9. Inventory example: interpreting tool results
-
-The source's lab uses the inventory and weekly-sales tools to answer questions such as:
-
-- “Show me the current inventory levels for all products.”
-- “Are there any products that should be restocked?”
-- “Which products would you recommend for clearance?”
-- “What are the best sellers this week?”
-
-The example agent instructions include these sample heuristics:
-
-- Recommend restocking when inventory is below 10 and weekly sales exceed 15.
-- Recommend clearance when inventory is above 20 and weekly sales are below 5.
-
-These thresholds are lab-specific examples, not universal retail policies. In a real application, restock/clearance decisions should account for lead time, supplier constraints, stock-outs, margin, seasonality, demand forecasts, and the business owner's approved policy. If an agent is allowed only to recommend, keep the tools read-only; any order placement, stock adjustment, or price change is a separate side-effecting capability with its own authorization and approval rules.
-
-## 10. Production checklist
-
-### Architecture and connection
-
-- [ ] Choose either Foundry-managed remote MCP or a client-managed MCP session based on the required control boundary.
-- [ ] Document the server URL or local process command and its owner.
-- [ ] Document the transport, network path, and lifecycle of the MCP session.
-- [ ] Set connection and invocation deadlines appropriate to the service.
-
-### Discovery and tool contracts
-
-- [ ] Inspect the tool catalog during initialization.
-- [ ] Enforce a least-privilege tool allow-list.
-- [ ] Map each tool's real input schema; do not assume every tool has no parameters.
-- [ ] Test unknown tools, missing arguments, unexpected fields, and schema changes.
-- [ ] Review catalog changes before production rollout.
-
-### Identity and approval
-
-- [ ] Distinguish Foundry identity from MCP server identity.
-- [ ] Store credentials securely and redact them from logs.
-- [ ] Apply server-side authorization to each operation.
-- [ ] Choose an explicit approval policy; do not automatically approve by default.
-- [ ] Correlate each approval response with the exact approval request ID.
-- [ ] Record who approved or denied a sensitive operation and why.
-
-### Runtime and observability
-
-- [ ] Handle connection, discovery, invocation, and parsing failures.
-- [ ] Preserve function call IDs when returning results to the model.
-- [ ] Close sessions and processes reliably.
-- [ ] Bound output size and sanitize tool results before model use.
-- [ ] Emit structured logs and metrics without secrets or unnecessary personal data.
-- [ ] Verify whether retrying a failed call could duplicate a side effect.
-
-## 11. Common mistakes
-
-| Mistake | Why it matters | Better approach |
+| Concern | What it means | Where to enforce it |
 |---|---|---|
-| Treating MCP as authorization | Discovery only describes available capabilities. | Enforce access at the server and downstream service. |
-| Registering every discovered tool | The agent may gain capabilities outside its task. | Use an allow-list and separate privileged tools. |
-| Auto-approving all calls | Removes the intended review boundary. | Use a real human/policy decision and deny by default when the decision is unavailable. |
-| Confusing Azure credentials with server credentials | The two systems may have separate identity requirements. | Document each authentication hop independently. |
-| Hardcoding an empty schema for all discovered tools | Arguments for real tools can be lost or rejected. | Translate and validate the server-provided schema. |
-| Assuming all results contain `content[0].text` | MCP results can vary in content shape. | Validate result structure and handle empty/error content. |
-| Losing call IDs | The model cannot reliably match results to requests. | Return each result with its originating call ID. |
-| Leaving local server processes running | Causes resource leaks and confusing local behavior. | Manage process/session lifetime with context managers or an exit stack. |
-| Retrying every failed call | A write might have succeeded before a timeout. | Use idempotency and operation-specific retry policies. |
+| Authentication | Establishes the identity connecting to Foundry or the MCP server. | Client, identity provider, and server connection. |
+| Authorization | Determines which operations and data that identity may access. | MCP server and downstream service, with host policy as an additional layer. |
+| Approval | Records whether a person or policy permits a proposed invocation. | Host application / approval workflow. |
+| Input validation | Checks that arguments conform to the expected contract and business rules. | Host adapter and server implementation. |
+| Output handling | Ensures results are safe, bounded, and understandable to the model. | Client/host before returning data to the agent. |
 
-## 12. Source coverage, critique, and scope notes
+Apply defense in depth: allow-list discovered tools, preserve and validate their schemas, enforce resource-level authorization on every call, require approval for consequential operations, bound outputs, redact secrets from logs, close sessions and child processes, and use operation-aware retries.
 
-This revised chapter preserves the transcript's major teaching and lab paths, while separating those demonstrations from added production guidance:
+## 6. Inventory example: interpret results carefully
 
-- **Concepts:** MCP's tool catalog, dynamic discovery, interoperability, modularity, and maintenance benefits.
-- **Client/server architecture:** server-side tool definitions, client session setup, `list_tools()`, wrappers, `call_tool()`, and registering function tools.
-- **Remote integration:** Foundry `MCPTool`, server label/URL, custom headers, and `allowed_tools`.
-- **Approval flow:** `mcp_approval_request`, `mcp_approval_response`, request IDs, and the distinction between a simulated/automatic approval demo and a production decision.
-- **Local lab:** FastMCP inventory and weekly-sales tools; stdio process startup; `ClientSession`; function wrappers; `FunctionTool`; function-call dispatch; returning outputs with call IDs; follow-up inventory questions.
-- **Lab environment and cleanup:** the source lab uses VS Code, a Foundry Toolkit extension, Azure resources, and Python. It notes that some components are in preview/active development and includes model/resource-group cleanup to avoid ongoing costs.
+The source's inventory agent uses two tools and simple guidance such as recommending a restock when stock is below 10 and weekly sales exceed 15, or recommending clearance when stock exceeds 20 and weekly sales are below 5.
 
-### What was tightened in this revision
+Those thresholds demonstrate how an agent can combine results from more than one tool. They are not a production decision model. A real recommendation must account for lead time, order quantity, seasonality, forecast demand, margin, and approved policy. Keep this example read-only; placing an order or changing a price requires separate authorization, idempotency, and approval controls.
 
-- **Title and focus:** renamed the chapter to *Integrating Agents with MCP Servers*, which describes the work more precisely than the broad label *MCP Tools for Agents*.
-- **Source fidelity:** aligned the custom server example with the lab's `fastmcp` import, `Inventory` name, `get_inventory_levels` tool name, and `show_banner=False` for stdio.
-- **Two-path distinction:** kept Foundry-managed remote MCP separate from the local client-managed session and wrapper approach.
-- **Security precision:** separated authentication, authorization, validation, and approval; the transcript demonstrates only part of the complete production model.
-- **Version caution:** retained source inconsistencies instead of silently choosing one SDK signature or Python version.
-- **No overclaim:** the code is still illustrative and is not represented as executed or verified against a pinned SDK.
+## 7. Common integration mistakes
 
-### Source caveats
+- **Treating discovery as permission:** apply an allow-list and server-side authorization.
+- **Automatically approving every call:** implement an explicit decision and deny when it is unavailable.
+- **Reusing Foundry credentials for every server:** configure each authentication hop independently.
+- **Replacing real schemas with empty objects:** translate the discovered input contract.
+- **Assuming every result contains `content[0].text`:** validate result types and handle empty or structured content.
+- **Losing call IDs:** pair each output with its originating request.
+- **Leaking local processes:** manage the session and process lifecycle.
+- **Retrying every failure:** use operation-aware retries and idempotency protection for side effects.
 
-1. The source transcript and lab use SDK interfaces that may change. The code here is aligned to the source's concepts and patterns, but it has not been executed against a pinned SDK environment. Verify imports, constructors, response types, and transport options against the versions you intend to deploy.
-2. The source contains a version inconsistency: its prerequisites say Python 3.13 is installed and later state that Python 3.14 is unsupported, while a parenthetical says the lab was tested with Python 3.12. Confirm the current lab's supported Python version before setup.
-3. The remote MCP example shows `require_approval="always"`; the module's prose also describes a boolean and later lists `always`/`never`. Confirm the actual SDK signature for the version in use.
-4. The source's local client lab uses an empty `properties` schema for `FunctionTool` definitions. That example should not be generalized to arbitrary MCP tools without mapping the discovered schemas.
-5. The transcript demonstrates authentication to the Foundry project with `DefaultAzureCredential` and describes optional custom headers for a remote MCP server. It does not implement a complete remote-server OAuth/token lifecycle or a full authorization model; those items in this chapter are engineering recommendations, not transcript-demonstrated code.
-6. The source's example of automatic approval is instructional, not a recommendation to approve all tools in production.
-7. The inventory figures and restock/clearance thresholds are sample data and heuristics, not production business rules.
+## 8. Completion checklist
 
-## 13. Knowledge check
+- [ ] Selected the remote Foundry-managed or client-managed MCP pattern for a clear reason.
+- [ ] Identified the server URL or local process and its owner.
+- [ ] Discovered and reviewed the tool catalog.
+- [ ] Applied an allow-list and preserved the real input schemas.
+- [ ] Separated Foundry authentication from MCP-server authentication.
+- [ ] Implemented an explicit approval policy where required.
+- [ ] Validated arguments and results at the execution boundary.
+- [ ] Preserved tool-call IDs when returning outputs.
+- [ ] Managed connection/session/process lifecycle and deadlines.
+- [ ] Tested connection, discovery, invocation, malformed input, and downstream failures.
+- [ ] Confirmed that sample inventory rules are not being treated as production policy.
 
-1. What does the MCP server provide to a client during discovery?
-2. What does `session.list_tools()` do, and how is it different from `session.call_tool()`?
-3. Why does a client-managed MCP session need wrappers when the agent runtime expects function tools?
-4. What is the difference between Foundry authentication and MCP-server authentication?
-5. Why is an approval request ID required when sending an approval response?
-6. Why is automatic approval unsuitable as a universal production policy?
-7. What could break if an implementation replaces every discovered input schema with an empty `properties` object?
-8. Which component must enforce authorization even if the agent has asked for approval?
+## References and source alignment
 
-## 14. Key takeaways
+This chapter follows the supplied **Integrate MCP Tools with Azure AI Agents** transcript and lab. It retains the remote Microsoft Learn MCP example, `MCPTool` registration and approval-response flow, custom server headers, FastMCP `Inventory` server, `get_inventory_levels` and `get_weekly_sales`, stdio session setup, `list_tools()`, `call_tool()`, function-tool adaptation, and call-output correlation. Schema translation, production approval, authorization, output handling, and operational checklists are engineering enhancements; they are distinguished from the lab's demonstration code.
 
-- MCP standardizes a tool-discovery and invocation boundary between a client and a server.
-- A server owns the catalog and tool implementation; a client discovers and invokes; the agent chooses when a tool may be useful.
-- Foundry-managed remote MCP and client-managed MCP sessions are different integration patterns.
-- Authentication, authorization, input validation, and approval are separate concerns.
-- Dynamic discovery improves maintainability but makes catalog governance and least-privilege controls more important.
-- Preserve tool schemas, session lifecycle, result structure, and call IDs when building a reusable MCP integration.
+- [Model Context Protocol documentation](https://modelcontextprotocol.io/)
+- [Microsoft Foundry documentation](https://learn.microsoft.com/azure/ai-foundry/)
+- [FastMCP documentation](https://gofastmcp.com/)
 
-## References
+## Quick Revision
 
-- Source transcript and lab: `Integrate MCP Tools with Azure AI Agents.txt`.
-- Model Context Protocol documentation: https://modelcontextprotocol.io/
-- Microsoft Learn: Connect to Model Context Protocol servers: https://learn.microsoft.com/
-- Microsoft Foundry documentation: https://learn.microsoft.com/azure/ai-foundry/
+- MCP defines a client-server boundary for discovering and invoking tools.
+- The server publishes the catalog and executes tools; the client connects, discovers, and invokes; the agent decides when a tool may help.
+- The source demonstrates Foundry-managed remote MCP and a client-managed local stdio session as separate integration patterns.
+- Foundry authentication and MCP-server authentication are distinct trust boundaries.
+- Approval is a host decision; it does not replace server-side authorization or input validation.
+- Use an allow-list and preserve each discovered tool's actual input schema.
+- In client-managed dispatch, correlate each function output with its original call ID.
+- Manage session/process lifecycle, result structure, output size, deadlines, and operation-aware retries.
+- The inventory thresholds are sample heuristics, not production business policy.
 
 ## Chapter navigation
 
 - Previous: [02. Integrating Custom Tools into AI Agents](02-integrating-custom-tools-into-ai-agents.md)
-- Next: [04. Building Knowledge-Enhanced Agents with Foundry IQ](04-building-knowledge-enhanced-agents-with-foundry-iq.md)
+- Next: [04. Grounding Agents in Enterprise Knowledge with Foundry IQ](04-ground-agents-with-foundry-iq.md)
 
 > **Enterprise AI Engineering Handbook**
 >

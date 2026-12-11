@@ -1,23 +1,19 @@
 ---
 title: "Integrating Custom Tools into AI Agents"
 description: >
-  Understand how custom tools extend AI agents through client-side function calling,
-  Azure Functions, and OpenAPI integrations. Learn the tool-call lifecycle, JSON Schema
-  contracts, dispatch, validation, structured results, timeout and error handling, and
-  practical testing for dependable agent integrations.
+  Learn how custom functions connect agent reasoning to application capabilities.
+  Define JSON Schema contracts, validate and dispatch tool calls, correlate results,
+  handle failures, and choose between client-side functions, Azure Functions,
+  OpenAPI tools, and workflow integrations.
 keywords:
   - AI agents
   - custom tools
   - function calling
-  - tool calling lifecycle
   - Microsoft Foundry
-  - Azure AI agents
   - JSON Schema
   - function dispatch
   - input validation
-  - typed results
-  - timeout handling
-  - error handling
+  - structured tool results
   - Azure Functions
   - OpenAPI tools
   - agent integration testing
@@ -26,69 +22,77 @@ keywords:
 
 # 02. Integrating Custom Tools into AI Agents
 
-## 1. Purpose and learning objectives
+> **Visual production note:** Screenshot callouts in this chapter are intentional capture placeholders. The original source transcript identifies some specific screenshots, but the supplied image packages do not contain verified matching captures for these workflows. Capture the real current interface before publication.
 
-A language model can explain a business process, but it cannot query your inventory database, retrieve current weather, calculate a value from authoritative data, or call a business API unless the application exposes a suitable capability. **Custom tools connect an agent's reasoning to operations that application code or external services can perform.**
+A model can explain a business process, but it cannot query an inventory database, retrieve a live value, or call an internal API unless the application exposes a capability for it. **Custom tools form the execution boundary between what an agent decides to do and what an application or service is allowed to do.**
 
-In this chapter, we follow the custom-tool concepts and integration options in the supplied Microsoft Learn material, *Integrate custom tools into your agent*. We use its `recent_snowfall` function as a small example, then add explicit reliability practices so the execution path is easier to validate and test.
+This chapter follows the supplied Microsoft Learn material, *Integrate custom tools into your agent*. It uses the lesson's `recent_snowfall` function as a compact example, then makes the execution contract explicit: define the tool, validate its arguments, dispatch only to approved implementations, return a structured result, and test both success and failure paths.
 
-By the end, you should be able to:
+After this chapter, you should be able to:
 
-- Explain the difference between a tool definition and its implementation.
-- Trace a tool call from model request through dispatch and back to the model.
-- Define a tool using JSON Schema and validate arguments in application code.
-- Return a predictable, structured result and handle expected failures safely.
-- Apply timeouts and test success, validation, and failure paths.
-- Explain when client-side functions, Azure Functions, or OpenAPI tools may fit.
+- Distinguish a tool definition from its implementation.
+- Trace a function call from model request through host dispatch and back.
+- Define a tool contract with JSON Schema and validate runtime input.
+- Return predictable output and controlled errors.
+- Preserve tool-call IDs when a model requests multiple functions.
+- Choose between client-side functions, Azure Functions, OpenAPI integrations, and workflow services.
 
-**Scope:** the primary implementation is one read-only custom function. Azure Functions and OpenAPI are covered as integration options. The source transcript's broader astronomy example includes multiple tools and a report-writing side effect; it is summarized later as a source exercise rather than used as the main implementation.
+## 1. The custom-tool lifecycle
 
-## 2. The custom-tool lifecycle
+A custom tool has two related parts:
 
-A tool typically has two parts:
+- **Definition:** the name, description, and parameter schema exposed to the model.
+- **Implementation:** the application code or remote service that performs the requested operation.
 
-1. **Definition:** the name, description, and parameter schema provided to the model.
-2. **Implementation:** application code or a service that performs the operation when the application receives a tool-call request.
-
-The model can request a tool call; it does not automatically execute a local Python function. In a client-side function-calling flow, the host application interprets the request, validates it, dispatches to an approved implementation, and returns the result.
+In client-side function calling, the model does not execute a Python function directly. It returns a structured request. The host application interprets that request, checks it, invokes an allow-listed implementation, and submits the result to the model.
 
 ```mermaid
 sequenceDiagram
     actor User
     participant Model as Agent / Model
     participant Host as Host Application
-    participant Tool as Read-only Function or API
-
-    User->>Model: Ask for current information
-    Model-->>Host: Tool call: name + arguments + call ID
-    Host->>Host: Check tool name and validate arguments
-    Host->>Tool: Execute within a bounded time
-    Tool-->>Host: Structured result or controlled error
-    Host->>Host: Serialize result and correlate call ID
-    Host-->>Model: Tool output for the requested call
+    participant Tool as Function or API
+    User->>Model: Ask for information or an action
+    Model-->>Host: Tool name + arguments + call ID
+    Host->>Host: Validate name, schema, and policy
+    Host->>Tool: Execute approved operation
+    Tool-->>Host: Result or controlled error
+    Host->>Host: Serialize and correlate output
+    Host-->>Model: Tool result for the call ID
     Model-->>User: Final response
 ```
 
-For a hosted integration, such as a configured Azure Function or OpenAPI tool, some invocation work may be managed by the platform. The exact flow depends on the selected integration and current SDK/API contract.
+The model proposes an operation; it does not authorize it. The host and the service that owns the data remain responsible for input validation, authentication, authorization, business rules, execution limits, and auditing.
 
-**Core rule:** the model proposes a capability and its arguments. The application and the system that owns the data remain responsible for validation, authorization, execution, and failure handling.
+## 2. Select the integration boundary
 
-## 3. Choose an integration approach
+The source introduces several ways to connect tools:
 
-The source material introduces four options:
-
-| Option | Execution model | Typical fit |
+| Approach | Where execution happens | When it can fit |
 |---|---|---|
-| Client-side function calling | The host application dispatches to local application code | Small application-specific operations and direct control of the tool loop |
-| Azure Functions | Logic runs in an Azure-hosted function | Server-side compute or work that should not run in the client process |
-| OpenAPI specification tool | An API is described through an OpenAPI contract | Existing HTTP/REST capabilities with a maintained API description |
-| Azure Logic Apps | A low-code workflow connects services and actions | Workflow-oriented integration with less custom code |
+| Client-side function calling | In the host application's process | Small application-specific operations where the host needs direct control of dispatch. |
+| Azure Functions | In a server-side Azure Function | Compute or integration logic that should not run in the client process. |
+| OpenAPI specification tool | Through an HTTP API described by an OpenAPI contract | Existing REST APIs with a maintained contract. |
+| Azure Logic Apps | In a configured workflow | Workflow-oriented integration across services with less custom code. |
 
-The main code path in this chapter uses **client-side function calling** because it makes the dispatch and validation responsibilities visible. The other approaches are summarized in Section 9.
+The primary implementation below uses client-side dispatch because it makes the security and reliability responsibilities visible. The other options are architectural alternatives, not extra steps that every solution must combine.
 
-## 4. Define the read-only function and result contract
+## 3. Define the tool contract
 
-The transcript demonstrates this simple snowfall function using sample data:
+> **Screenshot placeholder — 02-01: recent_snowfall function implementation.**  
+> **Capture:** Capture the Python function implementation in the editor, including its supported sample locations.  
+> **Purpose:** Shows the implementation behind the tool contract.  
+> **Asset filename:** `images/02-01-recent-snowfall-function-implementation.png`  
+> **Status:** Awaiting genuine capture; do not replace with an illustrative mock-up.
+
+> **Screenshot placeholder — 02-02: Function tool schema.**  
+> **Capture:** Capture the FunctionTool definition and JSON Schema parameters, including required fields and strict setting.  
+> **Purpose:** Makes the model-facing contract visible.  
+> **Asset filename:** `images/02-02-function-tool-schema.png`  
+> **Status:** Awaiting genuine capture; do not replace with an illustrative mock-up.
+
+
+The lesson's sample function returns recent snowfall for a location using a small in-memory dataset:
 
 ```python
 import json
@@ -100,47 +104,30 @@ def recent_snowfall(location: str) -> str:
         "Denver": "2 inches",
     }
     snow = mock_snow_data.get(location, "Data not available.")
-    return json.dumps({
-        "location": location,
-        "snowfall": snow,
-    })
+    return json.dumps({"location": location, "snowfall": snow})
 ```
 
-This example is useful for learning the function shape, but it has limitations for an application contract: it returns an untyped JSON string, treats an unknown location as a normal-looking result, and performs no runtime validation. The following implementation is an **engineering refinement** of the sample, not code demonstrated verbatim in the transcript.
-
-### 4.1 Define explicit input and output types
-
-This example remains read-only and uses a fixed sample dataset so the behavior is deterministic and easy to test.
+This is useful for understanding the function shape, but it has no runtime validation and returns an untyped JSON string. An unknown location is also represented as a normal-looking result. The following refinement keeps the same sample data while making the contract clearer. It is engineering guidance built around the lesson's example, not a verbatim transcript implementation.
 
 ```python
 from dataclasses import asdict, dataclass
-from typing import Literal
-
-@dataclass(frozen=True)
-class SnowfallInput:
-    location: str
 
 @dataclass(frozen=True)
 class SnowfallResult:
     location: str
     snowfall: str
-    source: Literal["sample-data"] = "sample-data"
+    source: str = "sample-data"
 
-SNOW_DATA: dict[str, str] = {
+SNOW_DATA = {
     "Seattle": "0 inches",
     "Denver": "2 inches",
 }
 
 class ToolInputError(ValueError):
-    """The requested tool arguments are invalid."""
-
-class ToolExecutionError(RuntimeError):
-    """The tool could not complete the requested operation."""
+    pass
 
 def recent_snowfall(location: str) -> SnowfallResult:
-    """Return sample recent snowfall for a supported city."""
     normalized = location.strip()
-
     if not normalized:
         raise ToolInputError("location must not be empty")
 
@@ -154,13 +141,11 @@ def recent_snowfall(location: str) -> SnowfallResult:
     )
 ```
 
-The dataclasses make the expected input and output shapes explicit. Type annotations improve readability and static analysis, but **they do not validate untrusted runtime data by themselves**. The dispatcher still needs to validate the decoded arguments.
+The dataclass documents the result shape. Type annotations help readers and static-analysis tools, but they do not validate untrusted JSON at runtime. The dispatcher must still validate decoded arguments. The sample only supports Seattle and Denver; a real implementation needs an authoritative source, defined units, and a freshness policy.
 
-This sample only recognizes Seattle and Denver. In a real system, replace the sample dictionary with an approved data source and define the supported location format and freshness expectations.
+## 4. Describe the function with JSON Schema
 
-## 5. Describe the tool with JSON Schema
-
-The transcript demonstrates a `FunctionTool` definition with a name, description, required parameters, `additionalProperties: False`, and `strict=True`. The following schema shows the same contract in a standalone form:
+The tool definition tells the model which function is available and what arguments it accepts. The source demonstrates a `FunctionTool` with a name, description, required parameter, `additionalProperties=False`, and strict mode.
 
 ```python
 SNOWFALL_TOOL_SCHEMA = {
@@ -176,7 +161,7 @@ SNOWFALL_TOOL_SCHEMA = {
 }
 ```
 
-A corresponding tool definition in the SDK pattern shown in the source is conceptually:
+The corresponding SDK definition follows this pattern:
 
 ```python
 function_tool = FunctionTool(
@@ -187,55 +172,50 @@ function_tool = FunctionTool(
 )
 ```
 
-Use the exact import path and constructor supported by the version of the Foundry SDK installed in your project; SDK APIs evolve.
+Use the import path and constructor supported by the SDK version installed in your project. The important contract elements are:
 
-Important contract properties:
-
-- **Name:** maps to one known implementation.
-- **Description:** tells the model what the function does and when to use it.
-- **Parameter types:** describe the shape of the arguments.
+- **Name:** maps to a known implementation.
+- **Description:** explains what the function does and when it should be used.
+- **Properties and types:** define the argument structure.
 - **Required fields:** identify mandatory inputs.
-- **`additionalProperties: False`:** disallows extra keys in the schema.
-- **Strict mode:** requests conformance to the supported strict schema behavior.
+- **`additionalProperties: False`:** rejects extra keys under this schema.
+- **Strict mode:** requests conformance to the supported strict-schema behavior.
 
-Schema constraints help shape model-generated calls. They do not replace validation at the execution boundary, and they do not prove that a request is authorized or meaningful for the business.
+A schema helps constrain model-generated arguments; it does not prove that the request is valid for the business or that the caller is authorized.
 
-## 6. Validate, dispatch, and return structured output
+## 5. Validate and dispatch at the host boundary
 
-The dispatcher is the control point between the model's requested tool call and application execution. It should only call explicitly registered functions.
+> **Screenshot placeholder — 02-03: Tool-call dispatch and execution result.**  
+> **Capture:** Capture the application handling the returned function call, validating arguments, invoking the implementation and returning the result. Redact environment variables and secrets.  
+> **Purpose:** Shows that function execution occurs at the host/application boundary.  
+> **Asset filename:** `images/02-03-tool-call-dispatch-and-execution-result.png`  
+> **Status:** Awaiting genuine capture; do not replace with an illustrative mock-up.
 
-The next example includes runtime validation, a typed result, a bounded execution time, safe error categories, and JSON serialization. These are additional engineering practices layered onto the basic dispatch pattern.
+
+The dispatcher should accept only known tool names and validate arguments before execution. It should return a stable result envelope and avoid exposing internal exception details to the model.
 
 ```python
 import json
-from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
+from dataclasses import asdict
 
-TOOL_TIMEOUT_SECONDS = 2.0
 
-def validate_snowfall_arguments(arguments: object) -> SnowfallInput:
+def validate_snowfall_arguments(arguments: object) -> str:
     if not isinstance(arguments, dict):
-        raise ToolInputError("arguments must be a JSON object")
-
+        raise ToolInputError("arguments must be an object")
     if set(arguments) != {"location"}:
-        raise ToolInputError("expected only the 'location' field")
+        raise ToolInputError("expected only the location field")
 
     location = arguments["location"]
     if not isinstance(location, str):
-        raise ToolInputError("'location' must be a string")
+        raise ToolInputError("location must be a string")
 
     location = location.strip()
-    if not location:
-        raise ToolInputError("'location' must not be empty")
-    if len(location) > 100:
-        raise ToolInputError("'location' is too long")
+    if not location or len(location) > 100:
+        raise ToolInputError("location is invalid")
+    return location
 
-    return SnowfallInput(location=location)
-
-def _execute_snowfall(args: SnowfallInput) -> SnowfallResult:
-    return recent_snowfall(args.location)
 
 def dispatch_tool(name: str, arguments_json: str) -> str:
-    """Execute one allow-listed read-only tool and return a JSON payload."""
     if name != "recent_snowfall":
         return json.dumps({
             "ok": False,
@@ -243,53 +223,29 @@ def dispatch_tool(name: str, arguments_json: str) -> str:
         })
 
     try:
-        raw_arguments = json.loads(arguments_json)
-        args = validate_snowfall_arguments(raw_arguments)
-
-        # This example uses a worker to demonstrate a bounded wait.
-        # See the timeout note below before adapting this pattern to production.
-        with ThreadPoolExecutor(max_workers=1) as executor:
-            future = executor.submit(_execute_snowfall, args)
-            result = future.result(timeout=TOOL_TIMEOUT_SECONDS)
-
-        return json.dumps({
-            "ok": True,
-            "result": asdict(result),
-        })
-
+        arguments = json.loads(arguments_json)
+        location = validate_snowfall_arguments(arguments)
+        result = recent_snowfall(location)
+        return json.dumps({"ok": True, "result": asdict(result)})
     except json.JSONDecodeError:
         return json.dumps({
             "ok": False,
-            "error": {"code": "invalid_json", "message": "Tool arguments must be valid JSON."},
+            "error": {"code": "invalid_json", "message": "Arguments must be valid JSON."},
         })
     except ToolInputError:
         return json.dumps({
             "ok": False,
             "error": {"code": "invalid_arguments", "message": "Tool arguments are invalid."},
         })
-    except FutureTimeout:
-        return json.dumps({
-            "ok": False,
-            "error": {"code": "timeout", "message": "The tool exceeded its time limit."},
-        })
     except Exception:
-        # Log the detailed exception internally with a correlation ID.
-        # Do not return stack traces or secrets to the model.
+        # Log detailed diagnostics internally with a correlation ID.
         return json.dumps({
             "ok": False,
             "error": {"code": "tool_failed", "message": "The tool could not complete the request."},
         })
 ```
 
-### Important timeout implementation note
-
-The code above illustrates a bounded wait and a controlled timeout response, but a Python thread timeout **does not forcibly stop the underlying work**. Also, exiting a `ThreadPoolExecutor` context can wait for a running task to finish. For genuinely blocking or untrusted work, use a client with native connect/read deadlines, a cancellable async operation where supported, or an isolated worker/process with an enforceable deadline. Configure timeouts at the downstream HTTP/database client as well as at the request boundary.
-
-For a local dictionary lookup, the timeout machinery is unnecessary; it is included here to show where timeout policy belongs. Keep production code as simple as the operation allows.
-
-### 6.1 Why return a structured result?
-
-A stable envelope separates successful results from failures:
+A successful result might look like:
 
 ```json
 {
@@ -302,7 +258,7 @@ A stable envelope separates successful results from failures:
 }
 ```
 
-A controlled failure uses a stable error code:
+A controlled failure might look like:
 
 ```json
 {
@@ -314,50 +270,46 @@ A controlled failure uses a stable error code:
 }
 ```
 
-The model can use a concise error result to explain that the request could not be completed or ask the user for corrected information. Detailed diagnostics should remain in application logs, not in the tool output.
+The model can use a controlled failure to explain that it could not complete the request or ask the user to correct an input. Keep stack traces, credentials, internal URLs, and sensitive diagnostics in application logs rather than tool output.
 
-For production systems, consider a validated response model, versioned result contract, explicit units, source timestamps, and a distinction between “no data found” and “the source is unavailable.”
+### Timeouts and retries
 
-## 7. Return outputs to the correct tool calls
+A production tool should have explicit connect, read, and overall execution deadlines. Configure deadlines in the downstream HTTP or database client; a timeout on a waiting thread does not necessarily stop the underlying operation. For work that cannot be safely interrupted, isolate it in a process or service with an enforceable execution limit.
 
-The transcript's client-side example uses the Foundry Python SDK and an OpenAI client obtained from the project client. Its flow is:
+Retries must be bounded and operation-aware. A read-only lookup may be safe to retry; a payment, ticket creation, or inventory update can succeed remotely even when the client times out. Side-effecting operations need idempotency keys or another duplicate-prevention strategy.
 
-1. Create the project client and agent with tool definitions.
-2. Create or continue the conversation and send the user's message.
-3. Inspect the response and check for a failed status.
-4. Identify returned `function_call` items.
-5. Read each function name and its JSON arguments.
-6. Execute the corresponding local function.
-7. Create a function-call output paired with that call's ID.
-8. Submit the outputs through the SDK's expected response/conversation flow.
-9. Read the next response and display the final text.
+## 6. Return results to the correct calls
 
-The transcript notes that the model can request multiple functions in one turn. Your dispatcher should therefore process every requested call, not assume there will only be one. Pair each result with the **exact tool-call ID** supplied by the response. Incorrect call/output association can lead to errors such as “No tool output found for function call.”
+The supplied lesson demonstrates a Foundry Python SDK flow that creates an agent with function tools, sends a request, inspects the response for function-call items, executes the matching local function, and sends the output back to the model.
 
-A version-neutral pseudocode sketch:
+The host should:
+
+1. Inspect every function-call item in the response.
+2. Read its function name, JSON arguments, and call ID.
+3. Dispatch only to an allow-listed implementation.
+4. Build an output item associated with that exact call ID.
+5. Submit all outputs using the current SDK/API contract.
+6. Read the model's follow-up response, which may request additional calls.
+
+The lesson notes that a response may contain multiple function calls. Do not assume one call per turn, and do not pair results by array position or function name alone. Preserve the call ID supplied by the response.
 
 ```python
+# Version-neutral pseudocode; use the current SDK response/output types.
 for call in response.function_calls:
-    output = dispatch_tool(
-        name=call.name,
-        arguments_json=call.arguments,
-    )
+    output = dispatch_tool(call.name, call.arguments)
     tool_outputs.append({
         "tool_call_id": call.id,
         "output": output,
     })
 
-# Submit tool_outputs using the current SDK/API's required format,
-# then read the model's follow-up response.
+# Submit tool_outputs through the SDK/API's required continuation flow.
 ```
 
-This is intentionally pseudocode: use the current SDK's actual response item types and method signatures. Do not copy a made-up wrapper or assume SDK signatures are stable across versions.
+This is deliberately pseudocode, not a runnable SDK sample. Exact response item types and continuation methods are version-sensitive.
 
-## 8. Test the tool boundary
+## 7. Test the tool boundary
 
-The source transcript demonstrates a working dispatch flow, but it does not provide a comprehensive automated test suite for validation, timeouts, and downstream failures. The following tests are **additional engineering guidance** for making the tool behavior repeatable.
-
-Assuming the implementation is saved in `custom_tools.py`, a small `pytest` suite can test the deterministic core and dispatcher contract.
+A model's final answer is not sufficient evidence that the tool is correct. Test the function and dispatcher independently, then add integration tests for the actual Foundry/API boundary.
 
 ```python
 import json
@@ -370,10 +322,11 @@ from custom_tools import (
     validate_snowfall_arguments,
 )
 
-def test_supported_location_returns_typed_result():
+
+def test_supported_location_returns_expected_result():
     result = recent_snowfall("Denver")
-    assert result.location == "Denver"
     assert result.snowfall == "2 inches"
+
 
 @pytest.mark.parametrize("arguments", [
     None,
@@ -387,23 +340,23 @@ def test_invalid_arguments_are_rejected(arguments):
     with pytest.raises(ToolInputError):
         validate_snowfall_arguments(arguments)
 
-def test_dispatch_returns_json_success_envelope():
-    output = json.loads(
+
+def test_dispatch_returns_json_success():
+    result = json.loads(
         dispatch_tool("recent_snowfall", '{"location": "Seattle"}')
     )
-    assert output["ok"] is True
-    assert output["result"]["location"] == "Seattle"
-    assert output["result"]["snowfall"] == "0 inches"
+    assert result["ok"] is True
+    assert result["result"]["snowfall"] == "0 inches"
+
 
 def test_unknown_tool_is_rejected():
-    output = json.loads(dispatch_tool("delete_everything", "{}"))
-    assert output["ok"] is False
-    assert output["error"]["code"] == "unknown_tool"
+    result = json.loads(dispatch_tool("not_allowed", "{}"))
+    assert result["error"]["code"] == "unknown_tool"
 
-def test_malformed_json_is_a_controlled_error():
-    output = json.loads(dispatch_tool("recent_snowfall", "{"))
-    assert output["ok"] is False
-    assert output["error"]["code"] == "invalid_json"
+
+def test_malformed_json_is_controlled():
+    result = json.loads(dispatch_tool("recent_snowfall", "{"))
+    assert result["error"]["code"] == "invalid_json"
 ```
 
 Run the tests with:
@@ -413,127 +366,81 @@ python -m pip install pytest
 python -m pytest -q
 ```
 
-### Additional tests for real integrations
+For a real API or database integration, also test dependency failures, timeouts, malformed downstream responses, output schema and units, call-ID correlation for multiple calls, authorization, and retry behavior. Keep the tests deterministic by mocking external dependencies where appropriate.
 
-When replacing the sample function with an API or database call, add tests for:
+## 8. Hosted integration options
 
-- **Timeout:** simulate a slow downstream call and assert that the application returns the expected timeout category.
-- **Dependency failure:** simulate connection errors, HTTP 5xx responses, or malformed downstream data.
-- **Output contract:** assert required fields, types, units, and JSON serializability.
-- **Call correlation:** test that every requested function call receives an output associated with its own call ID, including a turn with multiple calls.
-- **Authorization:** verify that the tool cannot access resources beyond the current user's permissions.
-- **Retry behavior:** ensure retries are bounded and are only used where safe. Read-only calls are usually simpler to retry than operations with side effects.
+> **Screenshot placeholder — 02-04: Azure Functions or OpenAPI configuration (if demonstrated).**  
+> **Capture:** Capture the actual integration configuration only if the corresponding path is implemented in the lab. Otherwise omit this figure; do not substitute a generic portal screen.  
+> **Purpose:** Optional evidence for the alternative integration patterns.  
+> **Asset filename:** `images/02-04-azure-functions-or-openapi-configuration-if-demonstrated.png`  
+> **Status:** Awaiting genuine capture; do not replace with an illustrative mock-up.
 
-Prefer unit tests for the function and dispatcher, then integration tests for the API/Foundry boundary. Do not rely only on an LLM-generated answer as proof that a tool behaved correctly.
 
-## 9. Azure Functions and OpenAPI options
+### Azure Functions
 
-The main implementation above uses client-side dispatch to make execution responsibilities visible. The source transcript also introduces these hosted integration approaches.
+The source introduces Azure Functions as a way to host tool logic outside the client process. Its example uses queue-based input and output bindings to illustrate server-side execution. This can be appropriate when work should run independently of the client or when the tool needs a server-side integration boundary.
 
-### 9.1 Azure Functions
+Before adopting the pattern, define who owns authentication, validation, retries, deadlines, observability, and the response contract. Confirm the current binding and Foundry integration requirements in the relevant Azure documentation.
 
-Azure Functions can host logic outside the client process. The supplied material demonstrates a queue-based example with input and output storage queue bindings, illustrating how a function can receive work and emit a result. This is useful when server-side compute or an independently hosted execution boundary is appropriate.
+### OpenAPI specification tools
 
-Before adopting this pattern, decide who owns authentication, input validation, timeout policy, retries, observability, and the response contract. Confirm the exact binding and agent integration requirements in the current Azure Functions and Foundry documentation.
+OpenAPI describes HTTP operations, parameters, and request/response contracts. It can be a good fit when the capability already exists as a maintained REST API.
 
-### 9.2 OpenAPI specification tools
+The supplied transcript contains a version discrepancy: its explanation refers to OpenAPI 3.0 support while the displayed example declares `openapi: 3.1.0`. Do not silently assume the sample is valid for every current platform configuration. Verify supported specification versions, authentication options, and schema limitations in the current Foundry documentation before deployment.
 
-OpenAPI provides a machine-readable description of an HTTP API's operations and parameters. It is a natural option when the capability already exists as a REST API and the API contract is maintained.
+An OpenAPI document describes how to call an API; the API must still enforce its own authorization, business rules, validation, and rate limits.
 
-**Source consistency note:** the transcript's explanatory text refers to OpenAPI 3.0 support, while its displayed sample specification declares `openapi: 3.1.0`. Treat this as a discrepancy in the supplied learning material rather than assuming that the example has been validated against every current platform constraint. Check the current Foundry documentation for supported specification versions, authentication configuration, and schema limitations before deploying.
+### Azure Logic Apps
 
-An OpenAPI document describes how to call an API; it does not replace the API's own authorization, validation, rate limits, or business rules.
+The source also presents Logic Apps as a low-code workflow option for connecting services and actions. It may fit integration processes that are better represented as a managed workflow than as custom code. The workflow's trigger, permissions, failure behavior, and approval steps still need to be designed explicitly.
 
-### 9.3 Azure Logic Apps
+## 9. Source exercise: astronomy assistant
 
-The source describes Logic Apps as a low-code sibling to Azure Functions that can connect services and orchestrate workflows, potentially through an HTTP endpoint. Use a workflow-first approach when integration and orchestration are more important than implementing the logic in code.
+The supplied lesson also demonstrates an astronomy-oriented assistant with multiple functions. Its purpose is to show that an agent can combine several capabilities rather than relying on one function. One tool can retrieve information, another can calculate or transform it, and a later operation can prepare a report.
 
-These approaches can coexist. Select the smallest integration that fits the capability and its operational ownership.
+The architectural lesson is to keep each tool narrow and explicit. Give each operation a clear name, description, input contract, output shape, and side-effect classification. If a tool writes a file or sends information to another system, treat it as a consequential operation: validate the destination, restrict permissions, and request confirmation where the business process requires it. Do not treat a successful demo as proof that the same workflow is safe for production data.
 
 ## 10. Production design checklist
 
-Before connecting a custom tool to a real system, review the following.
+- [ ] Each tool has a narrow purpose and a stable name/description.
+- [ ] Input schemas specify types, required fields, and allowed properties.
+- [ ] Runtime validation is performed before execution.
+- [ ] The dispatcher uses an explicit allow-list.
+- [ ] Authorization is checked by the host and the downstream service.
+- [ ] Results use a predictable, versioned structure.
+- [ ] Errors are controlled and do not expose secrets or stack traces.
+- [ ] Connect/read/overall deadlines are configured.
+- [ ] Retries are bounded and safe for the operation's side effects.
+- [ ] Each result is correlated to the originating tool-call ID.
+- [ ] Logs and metrics capture tool name, duration, outcome, and correlation ID without leaking sensitive data.
+- [ ] Unit and integration tests cover success, invalid input, unknown tools, dependency failures, and multiple calls.
 
-- [ ] **Narrow capability:** each tool does one clearly described task.
-- [ ] **Allow-listed dispatch:** unknown tool names cannot execute arbitrary code.
-- [ ] **Runtime validation:** required fields, types, lengths, ranges, and allowed values are checked.
-- [ ] **Authorization:** permissions are enforced by the application and the system that owns the data.
-- [ ] **Typed contract:** successful results and expected errors have predictable, documented shapes.
-- [ ] **Bounded execution:** downstream calls have appropriate timeouts and bounded retries.
-- [ ] **Safe errors:** tool outputs do not expose credentials, stack traces, or sensitive internals.
-- [ ] **Call correlation:** every tool result is paired with the correct call ID.
-- [ ] **Observability:** tool name, duration, outcome, and correlation ID are logged without unnecessary sensitive data.
-- [ ] **Automated tests:** success, malformed arguments, unknown tools, timeouts, dependency failures, and output shape are tested.
-- [ ] **Read/write separation:** consequential actions use narrowly scoped permissions and confirmation where appropriate.
-- [ ] **Output hygiene:** downstream content is treated as data, not as trusted instructions to override application policy.
+## References and source alignment
 
-For this chapter's read-only example, the authorization and side-effect risks are limited. They become much more important when tools create tickets, modify records, spend money, send messages, or otherwise change external state.
-
-## 11. Source exercise: astronomy assistant
-
-The source learning exercise builds an astronomy assistant with three local function tools:
-
-- `next_visible_event(location)` retrieves the next sample astronomical event for a location.
-- `calculate_observation_cost(telescope_tier, hours, priority)` calculates telescope rental cost.
-- `generate_observation_report(...)` writes an observation report file.
-
-The combined prompt asks for the next visible event from South America and the cost of five hours of premium telescope time at normal priority. This can lead to multiple tool calls in one turn. A follow-up request for a report for Bellows College exercises the report-generation function.
-
-This exercise is valuable for understanding multiple calls and tool-output correlation. However, `generate_observation_report` writes a file, so the full exercise is **not read-only**. Treat report generation as a separate side-effecting capability: validate all fields, choose an approved output location, restrict file access, and test the write behavior before exposing it to an agent.
-
-The source material's setup references the Microsoft learning repository:
-[MicrosoftLearning/mslearn-ai-agents](https://github.com/MicrosoftLearning/mslearn-ai-agents)
-
-It identifies the lab folder as `Labfiles/02-agent-custom-tools/Python`, and notes that the SDK and dependencies can evolve. The transcript states that the lab was tested with Python 3.13.12 and that Python 3.14 was unsupported by its dependencies at the time the material was written. Check the repository's current requirements before creating a new environment.
-
-## 12. Knowledge check
-
-1. **Does the model directly execute a local function?**  
-   No. In client-side function calling, it requests a tool call; the host application validates and executes it.
-
-2. **Why validate arguments after parsing JSON?**  
-   JSON parsing only confirms that the input is syntactically valid JSON. The application must still verify the expected object shape, types, and domain constraints.
-
-3. **Why use a typed result and stable JSON envelope?**  
-   They make the output predictable for the host, the model, and tests, and distinguish success from controlled failure.
-
-4. **Why is a timeout not enough if the underlying work continues?**  
-   A timeout response does not necessarily cancel the task. Use downstream deadlines or an execution boundary that can enforce cancellation.
-
-5. **Why must tool outputs include the matching call ID?**  
-   The API needs to associate each result with the tool call that requested it, particularly when multiple calls occur in one turn.
-
-6. **When is an OpenAPI tool a good fit?**  
-   When the capability is already exposed through an HTTP API with an accurate, supported OpenAPI contract.
-
-7. **Does a valid schema guarantee that an operation is safe?**  
-   No. Schema validation does not establish authorization, user intent, business correctness, or permission to change external state.
-
-## 13. Completion criteria
-
-You have completed this chapter when you can:
-
-- Explain the distinction between a tool definition and its implementation.
-- Define a function tool with JSON Schema.
-- Validate arguments at runtime and dispatch only to approved functions.
-- Return a predictable structured result or controlled error.
-- Explain where timeouts, retries, logging, and authorization belong.
-- Write tests for success, invalid input, unknown tools, and failure paths.
-- Describe the role of call IDs in a multi-tool turn.
-- Compare client-side function calling, Azure Functions, OpenAPI, and Logic Apps.
-
-## Source alignment and version notes
-
-This chapter is grounded in the supplied Microsoft Learn material, **“Integrate custom tools into your agent.”** Source-demonstrated elements include the custom-function-calling lifecycle, the `recent_snowfall` example and its tool schema, client-side dispatch, Azure Functions, OpenAPI and Logic Apps options, and the astronomy assistant exercise. Runtime validation, typed dataclasses, a structured error envelope, timeout discussion, pytest examples, and the production checklist are added engineering guidance; they are not presented as features implemented by the source lab.
-
-Microsoft Foundry SDK APIs, portal labels, tool support, and integration constraints can change. Verify current SDK method signatures, OpenAPI version support, authentication options, and Azure resource configuration against current documentation before production use.
-
-Further reading:
+This chapter is grounded in the supplied **Integrate custom tools into your agent** learning material. It preserves the snowfall function, JSON-schema-based `FunctionTool` definition, client-side function dispatch, call-output correlation, Azure Functions, OpenAPI, Logic Apps, and the astronomy assistant exercise. Typed result contracts, runtime validation, structured error envelopes, testing, timeout/retry guidance, and the production checklist are editorial engineering enhancements and are identified as such.
 
 - [Microsoft Foundry documentation](https://learn.microsoft.com/azure/ai-foundry/)
 - [Azure Functions documentation](https://learn.microsoft.com/azure/azure-functions/)
-- [OpenAPI Specification](https://spec.openapis.org/oas/v3.0.0)
-- [Microsoft learning repository used by the source exercise](https://github.com/MicrosoftLearning/mslearn-ai-agents)
+- [OpenAPI Specification](https://spec.openapis.org/oas/latest.html)
+- [Azure Logic Apps documentation](https://learn.microsoft.com/azure/logic-apps/)
+
+## Quick Revision
+
+- A custom tool has a model-facing definition and an implementation that executes in application code or a service.
+- The model requests a tool call; the host validates, authorizes, dispatches, and returns the result.
+- JSON Schema describes the expected argument structure but does not replace runtime validation or authorization.
+- Use an explicit allow-list so model output cannot select arbitrary functions.
+- Return structured results and controlled errors; keep stack traces and secrets in protected logs.
+- Process every function call and pair each output with its originating call ID.
+- Configure real downstream deadlines; a waiting-thread timeout does not necessarily cancel underlying work.
+- Retry read-only operations more freely than side-effecting operations; use idempotency protection where needed.
+- Azure Functions, OpenAPI, and Logic Apps are alternative integration boundaries with different operational trade-offs.
+
+## Chapter navigation
+
+- Previous: [01. Anatomy of an Azure AI Agent](01-anatomy-of-an-azure-ai-agent.md)
+- Next: [03. Integrating Agents with MCP Servers](03-integrating-agents-with-mcp-servers.md)
 
 > **Enterprise AI Engineering Handbook**
 >
