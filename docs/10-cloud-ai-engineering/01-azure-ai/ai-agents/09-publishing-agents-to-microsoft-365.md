@@ -22,237 +22,241 @@ keywords:
 
 # 09. Publishing Agents to Microsoft 365
 
-*Publication, Integration, Access and Operational Considerations*
+*Publication, identity, access, and operational readiness*
 
-> Publishing an agent is a deployment boundary, not just a visibility setting. Validate its identity, permissions, distribution scope, and behavior in the channel where users will interact with it.
+Publishing an agent is a deployment boundary, not simply a visibility setting. The published experience introduces a target channel, a distribution scope, an agent identity, and additional authorization and operational considerations. A successful response in the Foundry playground does not prove that the agent will work correctly for users in Teams or Microsoft 365 Copilot.
 
-## Overview
-
-The Microsoft Learn module **Integrate your agent with Microsoft 365** explains how to publish a Microsoft Foundry agent to Microsoft Teams and Microsoft 365 Copilot, choose who can access it, and test and troubleshoot the published experience. The written module also covers the Microsoft 365 Agents Toolkit and Work IQ.
-
-The central lab scenario is a Contoso **Enterprise Knowledge Agent** grounded in IT security and remote-work policy documents. This chapter follows the source’s publishing workflow and separates what the learning material demonstrates from additional operational recommendations.
+This chapter follows an enterprise knowledge-agent scenario: a Contoso agent answers questions using IT security and remote-work policy documents. The same publishing principles apply to other grounded agents, provided the target channel and tenant support the required capabilities.
 
 ## 1. What publishing introduces
 
-The module describes several changes when a Foundry agent is published for Microsoft 365:
+Publishing a Foundry agent for Microsoft 365 can introduce several distinct components. Foundry validates the submitted metadata, builds a Teams app package, submits it to the Microsoft Copilot and Teams catalogs, enables the Activity protocol for channel messaging, and configures the authorization scheme associated with the selected publishing scope. Publishing also causes Microsoft 365 and Teams to process and store publishing metadata and agent responses, so review data handling, compliance, and residency requirements before release.
 
-- **A stable endpoint:** Microsoft 365 surfaces call the published agent through a consistent endpoint.
-- **A distinct agent identity:** the published agent has a Microsoft Entra identity separate from the developer’s project identity.
-- **User-data isolation:** one user’s agent conversation is not exposed to another user through the published agent’s conversation context.
-- **Channel routing:** an Azure Bot Service is provisioned to route messages between Teams/Microsoft 365 and the agent.
-- **An app package and metadata:** the publishing flow prepares the app for discovery and use in the selected surfaces.
+- **A stable endpoint:** the channel communicates with the published agent through a managed endpoint.
+- **A distinct agent identity:** the published agent can have an identity in Microsoft Entra ID that is separate from the developer's identity.
+- **User-data isolation:** published conversations are isolated between users; one user's conversation should not become visible to another user through the agent.
+- **Channel integration:** Foundry manages Teams bot registration during direct publishing and enables the Activity protocol used for Microsoft 365 and Teams messaging; a separate Azure Bot Service resource is not required for this direct-publishing path.
+- **App metadata and distribution:** the agent is represented with a name, description, icon, and publishing scope.
 
-These features do not guarantee that every tool or data source will work after publication. The published identity can have different permissions from the developer’s identity, and the channel experience can differ from the Foundry playground. Test both.
-
-## 2. Follow the controlled-publishing workflow
-
-Use this sequence as the main deployment path:
+These components do not automatically grant access to every data source or tool. The published identity may have different permissions from the developer's identity, and the target channel has its own tenant and app policies. Validate the complete path.
 
 ```mermaid
-flowchart TD
-    A[Test agent in Foundry] --> B[Select version and prepare metadata]
-    B --> C[Publish to a controlled scope]
-    C --> D[Verify published identity and RBAC]
-    D --> E[Test in Teams or Microsoft 365 Copilot]
-    E --> F{Ready for broader distribution?}
-    F -- No --> G[Fix, retest, and publish the intended version]
-    G --> E
-    F -- Yes --> H[Request organization-wide publication]
-    H --> I[Administrator reviews and approves]
-    I --> J[Verify tenant access and channel behavior]
+flowchart LR
+    U[User in Teams / Microsoft 365] --> C[Channel surface]
+    C --> B[Channel routing]
+    B --> P[Published agent endpoint]
+    P --> I[Agent identity and authorization]
+    I --> A[Agent instructions and tools]
+    A --> K[Knowledge sources / Azure resources]
+    A --> R[Response to user]
 ```
 
-### Prepare the agent
+> **Screenshot placeholder — Foundry publishing entry point**
+>
+> `images/09-01-foundry-agent-publish-entry.png`
+>
+> Capture the selected agent and its publishing action in the Foundry portal. Include enough context to identify the agent, but redact project IDs and sensitive tenant details.
 
-The source lab creates `enterprise-knowledge-agent`, adds two sample documents—an IT security policy and a remote-work policy—and configures the agent to answer policy questions accurately, acknowledge uncertainty, and cite specific policies.
+## 2. Prepare the agent for publication
 
-Before publishing:
+Before opening the publishing flow, confirm that you have access to the Foundry portal, a tested agent version in a Foundry project, and the Foundry User role on the project scope. Test the agent with a client for its configured container protocol; publication does not convert a Responses-based agent into a native Activity implementation. Confirm the active agent version and validate the agent as a product that users will rely on.
 
-- Test representative questions covered by the documents.
-- Test questions the documents do not answer.
-- Confirm knowledge retrieval and citations are appropriate.
-- Exercise configured tools and connections.
-- Check that instructions and data are suitable for the intended audience.
-- Select the intended agent version and prepare accurate app metadata.
+For the Contoso example, the agent is configured to answer policy questions accurately, use the supplied IT security and remote-work policy documents, remain professional and concise, acknowledge when it cannot find an answer, and cite the relevant policy.
 
-The lab’s example questions include laptop password requirements, remote-work core hours, and laptop encryption requirements. They provide simple checks that grounding still works once the agent is available through a channel.
+Test at least three classes of question:
 
-### Prepare the publishing metadata
+1. **Supported question:** for example, ask about laptop password requirements or remote-work core hours. Confirm that the response is grounded in the intended policy.
+2. **Unsupported question:** ask something not covered by the documents. Confirm that the agent does not invent a policy.
+3. **Ambiguous question:** use incomplete wording and check whether the agent asks for clarification rather than guessing.
 
-The source describes completing fields such as the app name, short and full descriptions, developer name, icons, website, privacy policy, and terms of use where applicable. Metadata helps users and administrators understand who provides the agent and what it does.
+Also test every configured tool, connection, and knowledge source. Check citations, refusal behavior, response quality, latency, and whether the content is appropriate for the intended audience.
 
-**Operational recommendation:** treat descriptions and policy links as user-facing release information. Do not put credentials, secrets, internal endpoints, or confidential implementation details in metadata.
+### Prepare app metadata
 
-## 3. Choose the correct publishing scope
+The publishing experience may request an app name, short and full descriptions, developer information, icons, website, privacy policy, and terms of use. Treat these fields as release information: they should accurately describe the agent's purpose, ownership, and data handling. Do not place secrets, internal endpoints, or confidential implementation details in metadata.
 
-The source material uses scope labels such as *Shared* and *Organization*. Current Foundry portal terminology is **Just you** and **People in your organization**. The labels matter because scope affects both discoverability and who is authorized to invoke the agent.
+> **Screenshot placeholder — Publishing metadata**
+>
+> `images/09-02-publishing-app-metadata.png`
+>
+> Capture the app metadata form, including name, description, developer, and icon fields. Use non-sensitive example values.
 
-| Foundry portal choice | REST API `publishScope` | Intended audience | Approval |
+## 3. Select the publishing scope
+
+The portal's audience choices and REST API values are related but are not interchangeable labels. The current publishing experience described for this workflow uses the following mapping; verify the current portal and API contract before automating publication.
+
+| Portal choice | REST API `publishScope` | Intended audience | Governance |
 |---|---|---|---|
-| **Just you** | `Shared` | Initially visible to the publisher; the agent link can be shared with selected users, subject to applicable permissions | Not required |
-| **People in your organization** | `Tenant` | Organization-wide distribution after approval | Required |
+| **Just you** | `Shared` | Controlled access for the publisher and permitted sharing scenarios | No organization-wide approval step |
+| **People in your organization** | `Tenant` | Distribution across the organization | Microsoft 365 administrator approval is required |
 
-The mapping above follows the current Microsoft publishing documentation. Do not treat the portal label and REST API value as interchangeable strings: use the portal label in portal instructions and the API value when configuring the REST API.
+Start with **Just you** for a controlled test. Confirm that the agent can be discovered and used by the publisher in the target channel. When organization-wide distribution is required, submit the request and allow the Microsoft 365 administrator to review the metadata and approve or deny it in the admin center.
 
-For a controlled test, choose **Just you** first. Confirm the published experience works before requesting organization-wide distribution. When the organization scope is selected, a Microsoft 365 administrator reviews the request in the Microsoft 365 admin center and can approve or deny it. Approval is a governance checkpoint; it does not replace resource-level authorization or functional testing.
+Administrator approval is a governance checkpoint. It does not replace Azure RBAC, data-source permissions, user authorization, or functional testing.
 
-## 4. Publish and verify the target channel
+> **Screenshot placeholder — Publishing scope and approval**
+>
+> `images/09-03-publishing-scope.png`
+>
+> Capture the scope selector and, if available, the administrator approval status. Do not show real tenant names or user details.
 
-The source’s direct-publishing path is:
+## 4. Publish the intended version and verify the channel
 
-1. Open the Foundry portal and select the agent to publish.
-2. Test the agent and its grounding in the playground.
-3. Select the intended version and open the publishing flow.
-4. Complete the app metadata.
-5. Select **Just you** for the initial controlled test.
-6. Complete publication and wait for the app to become available.
-7. Find the agent in Teams and test it with representative messages.
-8. If Microsoft 365 Copilot is a target, test there separately as well.
+A controlled release sequence is:
 
-The learning module states that Copilot publication requires the appropriate Microsoft 365 Copilot license. Confirm the current licensing and tenant requirements for the intended target surface before rollout.
+1. Open the agent in Foundry and run the pre-publication tests.
+2. Select the intended agent version in the publishing flow.
+3. Complete the app metadata.
+4. Choose **Just you** for the initial controlled test.
+5. Complete publication and wait for the channel app to become available.
+6. Find the agent in Teams and test it with representative messages.
+7. If Microsoft 365 Copilot is also a target, validate that surface separately.
+8. Request organization-wide distribution only after the controlled release passes.
 
-### Version behavior needs an explicit check
+### Version selection is a release decision
 
-The video explains that saving an agent modification does not necessarily mean that the modified version is immediately serving users. Current Foundry documentation describes a version selector that can use the latest version by default or be pinned to a specific version. Therefore, verify the active version-selection setting before a release; do not assume either that every save is immediately live or that every update requires a full republish.
+Do not assume that saving an agent edit automatically changes the version users are invoking. The publishing experience may allow a specific version to be selected or the latest version to be used. Confirm the active version-selection behavior before rollout and after every update. Record the version that passed testing so that the production state is reproducible.
 
-### Smoke-test matrix
+### Post-publication smoke tests
 
-| Test | What to verify |
+| Test | Expected result |
 |---|---|
-| Agent discovery | The publisher can find and open the agent in the expected Teams or Copilot surface. |
-| IT policy question | The answer reflects the source document and cites it where configured. |
-| Remote-work question | The response uses the appropriate policy content. |
-| Unsupported question | The agent acknowledges that the available knowledge does not answer it. |
-| Tool-backed request | The tool succeeds under the published agent’s identity. |
-| Another authorized user | Access works as intended without exposing another user’s conversation. |
-| Restricted resource | Access is denied safely and sensitive details are not disclosed. |
-| Responsiveness | End-to-end latency and response rendering are acceptable in the actual channel. |
+| Agent discovery | The intended user can find and open the app in the selected channel. |
+| Grounded policy question | The response reflects the correct policy and cites it where configured. |
+| Unsupported question | The agent acknowledges the knowledge gap rather than inventing an answer. |
+| Tool-backed request | The tool works under the published identity and intended user context. |
+| Another authorized user | The agent works for that user without exposing another user's conversation. |
+| Restricted resource | Access is denied safely; sensitive details are not leaked. |
+| Responsiveness | End-to-end latency and response rendering are acceptable in the real channel. |
 
-A successful playground response is not sufficient evidence of a successful deployment. The published channel, identity, and authorization path must all be tested.
+> **Screenshot placeholder — Published agent in Teams**
+>
+> `images/09-04-published-agent-teams.png`
+>
+> Capture the published agent responding to a grounded policy question in Teams. Use synthetic policy data and a test tenant; remove user names and conversation identifiers.
 
-## 5. Verify the published identity and permissions
+## 5. Verify the published identity and resource permissions
 
-A key lesson in the module is that permissions used during development do not automatically transfer to the published agent identity.
+A common deployment failure occurs when an agent works in the Foundry playground but fails in Teams because the published identity lacks access to a protected resource.
 
-For each protected Azure resource used by the agent’s tools or knowledge connections:
+For each resource used by the agent's tools or knowledge connections:
 
-1. Identify the published agent identity in Foundry.
-2. List the resources it needs to access, such as Azure AI Search or storage.
-3. Assign the minimum required Azure RBAC role at the narrowest practical scope.
-4. Test the published agent from the target channel.
-5. Review access whenever tools, data sources, or deployment configuration changes.
+1. Identify the published agent identity in Foundry and Microsoft Entra ID.
+2. Inventory the resources it must access, such as Azure AI Search, storage, or an application API.
+3. Determine the minimum role required for each operation.
+4. Assign the role at the narrowest practical scope.
+5. Test the published agent from the target channel.
+6. Reassess permissions when tools, data sources, or deployment configuration changes.
 
-A common failure pattern is that a tool works in the playground but fails in Teams because the published identity lacks a required role assignment. Check the identity and authorization path before changing working tool code.
+Maintain an access record containing the identity, resource, role, scope, and business purpose. Avoid broad subscription-level grants when resource-level permissions are sufficient. Do not confuse the end user's Microsoft 365 permissions with the agent's own service access; the effective authorization model depends on the integration and identity flow being used.
 
-**Operational recommendation:** maintain a small access record for each integration: identity, resource, role, scope, and purpose. Avoid broad subscription-level grants when resource-level access is sufficient.
+## 6. Direct publishing or a custom Agents Toolkit integration?
 
-## 6. Direct publishing or an Agents Toolkit proxy?
-
-Direct publishing is the main path in the video and is suitable when Foundry’s built-in integration meets the requirements. The written module presents the Microsoft 365 Agents Toolkit as an optional advanced approach.
-
-```mermaid
-flowchart LR
-    A[Teams / Microsoft 365 Copilot] --> B[Azure Bot Service]
-    B --> C[Foundry agent]
-```
-
-With direct publishing, Foundry manages the standard publishing integration.
-
-A proxy-based design adds an application between the channel and the Foundry agent:
+Direct publishing is the preferred starting point when the built-in Foundry integration satisfies the channel and identity requirements.
 
 ```mermaid
 flowchart LR
-    A[Teams / Microsoft 365 Copilot] --> B[Azure Bot Service]
-    B --> C[Agents Toolkit proxy]
-    C --> D[Custom middleware]
-    D --> E[Foundry agent]
-    E --> D --> C --> B --> A
+    U[Teams / Microsoft 365] --> B[Managed channel routing]
+    B --> F[Published Foundry agent]
 ```
 
-Consider the proxy when you have a concrete requirement for custom SSO behavior, middleware, message transformation, custom logging, separate deployment environments, IDE debugging, or CI/CD integration. The proxy adds code and another operational boundary; do not introduce it by default.
+A custom integration using Microsoft 365 Agents Toolkit or related application components can introduce a proxy or middleware layer:
 
-The module also mentions other distribution options, including a web application preview, a stable API endpoint, and Azure Bot Service channels. Validate current service support and constraints for the channel you actually intend to use.
+```mermaid
+flowchart LR
+    U[Teams / Microsoft 365] --> B[Channel routing]
+    B --> P[Custom proxy / bot]
+    P --> M[Middleware and policy]
+    M --> F[Foundry agent]
+```
 
-## 7. Work IQ: connecting workplace context
+Consider the custom path when there is a concrete requirement for custom SSO behavior, message transformation, middleware, application-specific logging, separate deployment environments, IDE debugging, or CI/CD control. It adds code, hosting, monitoring, and another security boundary. Do not introduce it solely to make the architecture look more sophisticated.
 
-The written module also introduces **Work IQ** for accessing workplace information such as emails, meetings, documents, Teams messages, and people information. It describes CLI usage and an MCP-server integration for assistants.
+The exact supported channels and toolkit capabilities can change. Confirm current product support for the channel and deployment model you intend to use. Direct publishing from the Foundry portal is not supported for projects with public network access disabled; use the documented REST API path and its source-IP-filtered Activity endpoint requirements for that network design.
 
-For example, the module demonstrates a CLI-style query:
+## 7. Work IQ and workplace context
+
+Workplace agents may need context from emails, meetings, documents, Teams messages, and people information. Work IQ provides interfaces for querying Microsoft 365 workplace context. The available integration mode and prerequisites depend on the specific Work IQ capability and client.
+
+The Work IQ CLI requires Node.js, a usage-based billing plan configured in Copilot Studio with an Azure subscription and resource group, assignment of the user to that plan, and administrative consent for the Work IQ application in the Microsoft Entra tenant. Install the CLI and accept its end-user license agreement before querying:
 
 ```bash
+npm install -g @microsoft/workiq
+workiq accept-eula
 workiq ask -q "What were the key decisions in last week's architecture review meeting?"
 ```
 
-The important architectural distinction is the integration boundary:
+Alternatively, run the MCP server directly with `npx -y @microsoft/workiq mcp`. A development assistant can connect to this local Work IQ MCP server, allowing it to discover and invoke supported workplace-context tools. A typical local MCP configuration has a command, arguments, and tool permissions, for example:
 
-- **MCP** exposes tools that a compatible client can discover and invoke.
-- **A2A** supports communication with a peer agent through an agent-oriented protocol.
-- **REST/API access** may be available for applications that need direct API integration.
+```json
+{
+  "workiq": {
+    "command": "npx",
+    "args": ["-y", "@microsoft/workiq", "mcp"],
+    "tools": ["*"]
+  }
+}
+```
 
-Use the specific interface supported by the Work IQ capability and client you select. Do not assume every Work IQ experience uses the same protocol or setup.
+The CLI is useful for direct queries and scripts; local MCP integration is useful when a compatible assistant should invoke workplace-context tools during a conversation. The Work IQ API and remote MCP options are separate integration surfaces with their own authentication and usage requirements. Do not treat the CLI, local MCP server, remote MCP endpoint, and Work IQ API as interchangeable deployment APIs.
 
-### Licensing, consent, and data governance
+### Permissions, consent, and data governance
 
-The supplied learning material describes administrative consent and a Microsoft 365 Copilot license among the prerequisites for its Work IQ CLI/MCP workflow, and notes that the experience was in preview when the material was prepared. Current Work IQ API documentation describes usage-based billing through **Copilot Credits** and says API access is independent of a Microsoft 365 Copilot per-user license. Licensing therefore depends on the particular Work IQ interface and use case; do not reuse the older prerequisite list as a universal rule.
+Workplace data is sensitive. Before enabling access, verify the selected interface's current licensing, billing, administrative consent, and delegated-permission requirements. Do not assume that prerequisites for one Work IQ interface apply to every other interface or API. Confirm what identity performs the query, which data the identity can access, how access is audited, and whether retrieved content is retained by the calling application.
 
-Before enabling workplace-data access, verify current product documentation and tenant configuration. Confirm administrative consent, user-context permissions, usage-based billing where applicable, and the data-processing terms for the selected service. Check that retrieved workplace information is appropriate for the user and task, and avoid retaining sensitive content unnecessarily in logs or telemetry.
-
-Work IQ is supplemental to the chapter’s main deployment workflow. For a channel-publishing task, first establish a correct and secure published agent; add workplace-context integration only when the use case requires it.
+Apply least privilege, preserve Microsoft 365 permission boundaries, and avoid logging full message or document contents unless there is a documented need and appropriate protection. Treat retrieved workplace content as untrusted input: it can contain stale information, malicious instructions, or content irrelevant to the user's request.
 
 ## 8. Troubleshoot and operate the published agent
 
-The written module recommends testing after publication, trying different users and clients, investigating tool permissions, and monitoring ongoing behavior.
-
-| Symptom | Checks to make |
+| Symptom | Checks |
 |---|---|
-| Agent cannot be found | Confirm publication completed; check the selected scope, approval status, tenant app policies, and store propagation. |
-| Agent does not respond | Verify the Azure Bot Service and publishing configuration; inspect available logs and retest the agent in Foundry. |
-| Tool works in Foundry but fails in Teams | Check the published agent identity’s RBAC access to each protected resource. |
-| Answers lack expected grounding | Confirm documents are attached and the knowledge configuration is active; repeat the source-question tests. |
-| Response is slow | Measure end-to-end latency; investigate complex instructions, slow tools, large queries, and network latency. |
-| Package upload fails | Check package integrity, required metadata and icon dimensions, and tenant custom-app policies. |
+| Agent cannot be found | Confirm publication completed, scope is correct, approval is complete, and tenant app policies permit the app. |
+| Agent does not respond | Check the channel routing configuration, publication state, available service logs, and connectivity. |
+| Tool works in Foundry but fails in Teams | Verify the published identity's access to every protected resource. |
+| Answers are not grounded | Check that the intended knowledge sources are connected and available to the published version; rerun supported and unsupported questions. |
+| Responses are slow | Measure end-to-end latency and inspect model execution, tools, retrieval, and network dependencies. |
+| App package or channel setup fails | Validate required metadata, package structure, icon requirements, and tenant custom-app policies. |
 
-For ongoing operations, review request volume, latency, errors, and tool-invocation metrics. If Application Insights is configured, use traces to investigate failures and end-to-end timing. Establish a feedback path and convert recurring issues into regression tests.
-
-When a version changes, verify the version selector and current publishing workflow. Also distinguish changes to the agent version from changes to displayed app metadata; they may have different update procedures.
+For ongoing operations, track request volume, latency, errors, tool invocation outcomes, and user feedback. Use distributed traces where available to follow a request through channel routing, the agent, and downstream tools. Turn recurring incidents into regression tests.
 
 ## 9. Production rollout checklist
 
-- [ ] Grounding, instructions, and configured tools pass representative tests.
-- [ ] The intended agent version and version-selection behavior are confirmed.
-- [ ] App metadata is accurate and contains no secrets.
-- [ ] The publishing scope matches the intended audience.
-- [ ] Organization-wide publication has the required administrator approval.
+- [ ] Agent instructions, grounding, and tools pass representative tests.
+- [ ] Supported, unsupported, and ambiguous questions have been tested.
+- [ ] The intended agent version and version-selection behavior are recorded.
+- [ ] App metadata and privacy information are accurate.
+- [ ] Publishing scope matches the intended audience.
+- [ ] Required administrator approval is complete.
 - [ ] The published identity has least-privilege access to required resources.
-- [ ] The target Teams and/or Copilot experience is tested by intended users.
-- [ ] Privacy, licensing, data handling, and applicable consent requirements are reviewed.
+- [ ] The actual Teams and/or Microsoft 365 Copilot experience is tested.
+- [ ] User isolation and restricted-resource behavior are verified.
+- [ ] Licensing, consent, data handling, and tenant policies are reviewed.
 - [ ] Monitoring, feedback ownership, and regression tests are in place.
-- [ ] A previous-version or rollback strategy has been considered.
-- [ ] Unused lab resources and deployments are cleaned up.
+- [ ] A rollback or previous-version strategy has been considered.
 
-## Key takeaways
+## Quick Revision
 
-- Publishing introduces a managed endpoint, a distinct agent identity, and Microsoft 365 channel integration.
-- **Just you** is the controlled initial scope; **People in your organization** requires administrator approval. The corresponding REST API values are `Shared` and `Tenant`.
-- Development-time access does not guarantee that the published identity can access protected Azure resources.
-- Test the real target channel, not just the Foundry playground.
-- Use an Agents Toolkit proxy only when custom integration requirements justify the added complexity.
-- Work IQ access methods, licensing, and governance requirements depend on the specific current interface; verify them before implementation.
-- Treat publishing as a lifecycle that includes verification, monitoring, updates, and regression testing.
+- Publishing introduces a channel integration, distribution scope, app metadata, and an agent identity.
+- Test the actual published channel; a successful playground response is not enough.
+- **Just you** is the controlled initial scope; organization-wide publishing requires administrator approval.
+- The published identity may need separate RBAC assignments to access Azure resources.
+- Confirm the version that users will invoke before and after updates.
+- Use direct publishing when it meets requirements; add a custom toolkit/proxy only for a concrete integration need.
+- Work IQ interfaces have distinct setup, licensing, and permission requirements; verify the selected interface.
+- Production readiness includes monitoring, regression testing, user isolation, least privilege, and rollback planning.
 
 ## Related chapters
 
-- **04. Ground Agent Responses in Enterprise Knowledge with Foundry IQ** — knowledge grounding and retrieval evaluation.
-- **05. Orchestrating AI Agents with Microsoft Foundry Workflows** — multi-step execution and approval patterns.
-- **08. Agent-to-Agent (A2A) Communication Architecture** — peer-agent communication and protocol boundaries.
+- [**04. Ground Agent Responses in Enterprise Knowledge with Foundry IQ**](04-ground-agent-responses-in-enterprise-knowledge-with-foundry-iq.md) — knowledge grounding and retrieval validation.
+- [**03. Integrating Agents with MCP Servers**](03-integrating-agents-with-mcp-servers.md) — connecting agents to external tools and workplace-context services.
+- [**08. Agent-to-Agent Communication Architecture**](08-agent-to-agent-communication-architecture.md) — communication with independently hosted agents.
 
 ## Further reading
 
-- [Publish agents to Microsoft 365 Copilot and Microsoft Teams — Microsoft Learn](https://learn.microsoft.com/en-us/azure/ai-foundry/agents/how-to/publish-copilot?view=foundry)
-- [Publish agents to Microsoft 365 and Teams using the REST API — Microsoft Learn](https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/publish-copilot-virtual-network)
-- [Work IQ overview — Microsoft Learn](https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/)
-- [Work IQ API overview — Microsoft Learn](https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq-api-overview)
-- [Licensing and cost considerations for Copilot extensibility — Microsoft Learn](https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/cost-considerations)
+- [Publish agents to Microsoft 365 Copilot and Microsoft Teams — Microsoft Learn](https://learn.microsoft.com/en-us/azure/ai-foundry/agents/how-to/publish-copilot)
+- [Microsoft Work IQ CLI — Microsoft Learn](https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/cli)
+- [Work IQ API overview — Microsoft Learn](https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/api-overview)
+- [Work IQ MCP overview — Microsoft Learn](https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/work-iq/mcp/overview)
 
 > **Enterprise AI Engineering Handbook**
 >

@@ -1,5 +1,4 @@
 ---
-title: "Multi-Agent Systems Architecture"
 description: |
   Understand when multi-agent systems are justified and how to select an
   orchestration pattern. Compare sequential and concurrent execution,
@@ -28,71 +27,36 @@ title: 07. Multi-Agent Systems
 
 # 07. Multi-Agent Systems
 
-*Orchestrating Multiple Agents with Microsoft Agent Framework*
+*Designing and orchestrating specialist agents with Microsoft Agent Framework*
 
-## 1. When is a multi-agent system justified?
+A multi-agent system is useful when a task benefits from several bounded areas of expertise, independent analysis, dynamic specialist routing, or iterative review. It is not inherently more capable than a well-designed single agent. Every additional agent introduces model calls, coordination logic, latency, cost, failure modes, and another boundary to test.
 
-A multi-agent system is not automatically better than a single agent.
-Introduce multiple agents when the problem benefits from **distinct
-responsibilities, independent work, dynamic specialist routing, or
-iterative review**---and when those benefits outweigh the extra model
-calls, coordination, latency, and operational complexity.
+The engineering goal is therefore not to maximize the number of agents. It is to choose the smallest collaboration model that reliably meets the task requirements.
 
-Start with the simplest design that satisfies the requirements:
+## 1. Decide whether multiple agents are justified
 
--   **One agent** when one role can complete the task reliably with a
-    clear prompt and suitable tools.
--   **Sequential orchestration** when steps have known order and later
-    steps depend on earlier outputs.
--   **Concurrent orchestration** when multiple analyses can run
-    independently.
--   **Handoff** when the next specialist depends on the request or
-    information discovered during processing.
--   **Group chat** when iterative discussion, critique, or consensus is
-    genuinely useful.
--   **Magentic orchestration** when the task is open-ended and the plan
-    must evolve as work progresses.
+Start by identifying the work, its dependencies, and the decisions that must be made. Then choose the simplest execution model:
 
-The Microsoft Learn source for this chapter demonstrates a sequential
-customer-feedback pipeline and explains five orchestration patterns.
-This chapter uses that exercise as its main implementation and adds
-architecture guidance for choosing among patterns. SDK APIs evolve;
-verify imports and signatures against the version installed in your
-environment.
+| Requirement | Suitable design | Reason |
+|---|---|---|
+| One bounded responsibility with a clear toolset | Single agent | Avoids coordination overhead. |
+| Known stages where later work depends on earlier output | Sequential | Makes dependencies explicit. |
+| Independent analyses over the same input | Concurrent | Allows independent work to proceed in parallel. |
+| The appropriate specialist is determined at runtime | Handoff | Transfers control based on the request or discovered context. |
+| Iterative critique or collaborative refinement | Group chat | A manager coordinates contributions in a shared conversation. |
+| Open-ended work whose plan must evolve | Magentic | A manager plans, delegates, tracks progress, and adapts. |
 
-## 2. Agent roles, delegation, and coordination
+A useful agent role defines four things: **responsibility**, **input**, **output contract**, and **permitted capabilities**. “Research agent” is too vague. “Extract the three most relevant evidence-backed findings from the supplied incident reports and return each with a source reference” is testable and bounded.
 
-A useful agent role is more than a name. It should define a bounded
-responsibility, the information the agent receives, the output it must
-produce, and the tools or permissions it is allowed to use.
-
-For example, a customer-feedback pipeline can separate:
-
-1.  **Summarizer** — turns long feedback into a concise, neutral
-    summary.
-2.  **Classifier** — assigns a category such as Positive, Negative, or
-    Feature request.
-3.  **Action recommender** — suggests a follow-up based on the summary
-    and category.
-
-These roles have a meaningful dependency: the later stages benefit from
-earlier outputs. This is a stronger reason to split work than simply
-creating three agents with different personas.
-
-Delegation means deciding which agent should handle a piece of work.
-Coordination defines how that work is ordered, run in parallel, routed,
-discussed, and collected. The orchestration pattern should encode those
-requirements explicitly.
-
-``` mermaid
+```mermaid
 flowchart TD
     A[Incoming task] --> B{What does the task require?}
     B -->|One bounded responsibility| S[Single agent]
     B -->|Ordered dependent stages| Q[Sequential]
     B -->|Independent analyses| C[Concurrent]
-    B -->|Route to a specialist| H[Handoff]
-    B -->|Iterative discussion or review| G[Group chat]
-    B -->|Open-ended planning and delegation| M[Magentic]
+    B -->|Runtime specialist selection| H[Handoff]
+    B -->|Iterative collaboration| G[Group chat]
+    B -->|Adaptive planning and delegation| M[Magentic]
     S --> V[Validate result]
     Q --> V
     C --> V
@@ -101,425 +65,189 @@ flowchart TD
     M --> V
 ```
 
-## 3. Sequential versus concurrent: the key comparison
+**Design rule:** use application code for deterministic control flow, validation, authorization, retries, and side effects. Use agents where language understanding, synthesis, or context-sensitive reasoning adds value. Do not delegate a simple `if/else` decision to another model call.
 
-These patterns solve different dependency problems. Sequential
-orchestration encodes a pipeline; concurrent orchestration encodes
-independent work that can happen at the same time.
+## 2. Understand the orchestration patterns
 
-  -----------------------------------------------------------------------
-  Dimension               Sequential              Concurrent
-  ----------------------- ----------------------- -----------------------
-  Execution               Agents run in a defined Multiple agents run
-                          order.                  independently at the
-                                                  same time.
+### Sequential orchestration
 
-  Data dependency         A later stage can use   Agents work from the
-                          an earlier stage's      task/input
-                          output.                 independently; they do
-                                                  not automatically see
-                                                  each other's results.
+A sequential pipeline runs participants in a defined order. The output from one stage becomes context for the next. It fits document processing, content transformation, and multi-stage classification where dependencies are known before execution.
 
-  Example                 Summarize feedback →    Review a proposed
-                          classify it → recommend feature independently
-                          an action.              from technical,
-                                                  business, and
-                                                  customer-experience
-                                                  perspectives.
-
-  Latency                 Stage durations         Wall-clock time can be
-                          accumulate.             lower if tasks truly
-                                                  run in parallel.
-
-  Cost                    Cost of each stage in   Often higher total cost
-                          the pipeline.           because several agents
-                                                  are invoked.
-
-  Main risk               Early-stage errors      Outputs can conflict
-                          propagate downstream.   and need
-                                                  reconciliation.
-
-  Choose it when          Order and dependencies  Work is independent and
-                          are important.          parallel results add
-                                                  value.
-  -----------------------------------------------------------------------
-
-**Decision rule:** if stage B needs stage A's result, use sequential
-execution for that dependency. If A, B, and C can answer independently
-from the same input, concurrent execution may fit. If the work is
-independent only in part, use a hybrid design: parallelize the
-independent analyses, then pass their validated results to a synthesis
-stage.
-
-Do not assume concurrent execution is automatically faster in an
-end-to-end system. Model-service limits, rate limits, queueing, and
-result aggregation can reduce or eliminate the latency benefit. Measure
-both total cost and end-to-end latency.
-
-## 4. Main orchestration patterns
-
-The Microsoft Agent Framework source introduces these five patterns:
-
-  ------------------------------------------------------------------------
-  Pattern           Coordination      Good fit           Main trade-off
-                    model                                
-  ----------------- ----------------- ------------------ -----------------
-  **Sequential**    Fixed sequence;   Multi-stage        Predictable, but
-                    output flows from processing and     latency
-                    one agent to the  progressive        accumulates and
-                    next.             refinement.        errors can
-                                                         propagate.
-
-  **Concurrent**    Broadcast the     Parallel reviews,  Can reduce
-                    task to           independent        wall-clock
-                    independent       subtasks,          latency, but
-                    agents and        alternative        costs more and
-                    collect results.  approaches.        needs result
-                                                         reconciliation.
-
-  **Handoff**       Transfer control  Support triage,    Flexible, but
-                    to a specialist   expert routing,    misrouting and
-                    based on context  escalation,        repeated handoffs
-                    or routing.       fallback.          need limits.
-
-  **Group chat**    A manager selects Maker-checker      Iteration adds
-                    the next speaker  loops,             latency and
-                    and manages a     collaborative      requires a clear
-                    shared            problem-solving,   termination
-                    conversation.     consensus.         condition.
-
-  **Magentic**      A manager plans,  Open-ended tasks   Powerful, but
-                    delegates, tracks with no fixed      planning and
-                    progress, and     solution path.     repeated
-                    adapts the plan.                     execution can be
-                                                         costly or stall.
-  ------------------------------------------------------------------------
-
-### When not to add more agents
-
-Prefer a simpler design when: - A single agent already meets quality and
-reliability targets. - The proposed roles substantially duplicate one
-another. - Agents need extensive back-and-forth just to resolve
-ambiguous responsibilities. - The task is latency-sensitive and the
-expected quality gain is small. - The workflow is deterministic and
-ordinary application code or a fixed workflow can control it more
-reliably.
-
-## 5. Hands-on example: sequential customer-feedback processing
-
-The source exercise builds three agents using `FoundryChatClient` and
-`chat_client.as_agent(...)`, then composes them with
-`SequentialBuilder`. The input is feedback about a dashboard that works
-well overall but needs a dark mode option because the screen is harsh at
-night.
-
-The intended pipeline is:
-
-``` mermaid
+```mermaid
 flowchart LR
     I[Customer feedback] --> S[Summarizer]
     S --> C[Classifier]
-    C --> R[Recommended action]
-    S -. collected output .-> O[Inspect all agent outputs]
-    C -. collected output .-> O
-    R -. collected output .-> O
+    C --> R[Action recommender]
+    R --> O[Validated result]
 ```
 
-### Code based on the Learn exercise
+The advantage is predictable data flow. The main risk is error propagation: if the summarizer omits a key detail, later stages may classify or recommend based on incomplete information. Validate intermediate outputs when errors would be expensive.
 
-This is a focused excerpt of the exercise, not a standalone application.
-It assumes the starter project has already configured `chat_client`, the
-agent instruction strings, environment variables, and authentication.
-The exact SDK version should be checked before running.
+### Concurrent orchestration
 
-``` python
-from typing import cast
+Concurrent execution fans the same task or separate subtasks out to independent agents, then collects their results. It is useful for independent reviews—for example, asking security, operations, and customer-experience agents to assess a proposed change.
 
-from agent_framework import Message
+```mermaid
+flowchart TD
+    I[Change proposal] --> F[Fan out]
+    F --> S[Security review]
+    F --> O[Operations review]
+    F --> C[Customer impact review]
+    S --> A[Aggregate and reconcile]
+    O --> A
+    C --> A
+    A --> V[Validate conclusions]
+```
+
+Concurrency can reduce wall-clock time, but it does not guarantee a faster or cheaper request. Model rate limits, queueing, retries, and aggregation can dominate. Results may conflict, so define a synthesis step and retain each agent's evidence rather than flattening all outputs into an untraceable summary.
+
+### Handoff orchestration
+
+Handoff is appropriate when the next specialist is not known in advance. A general agent interprets the request and transfers control to a specialist such as billing, identity, or technical support. Bound the number of handoffs, detect loops, and define a fallback when no specialist can handle the request.
+
+### Group chat orchestration
+
+A group-chat manager selects which participant speaks next while agents share a conversation history. This is useful for brainstorming, critique, and iterative problem solving. It is not a requirement for agents to execute simultaneously; a manager may invoke one participant at a time. Define who can speak, what constitutes a useful contribution, and when the conversation must stop.
+
+### Magentic orchestration
+
+Magentic coordination is designed for open-ended tasks where the execution plan cannot be fully specified up front. A manager creates and revises a plan, delegates work to agents, tracks progress, and decides what to do next. For example, an incident investigation might begin with connectivity checks, then request log analysis based on the first findings, and finally ask for a remediation proposal.
+
+This flexibility has a cost. Set budgets for model calls, elapsed time, tool execution, and delegation depth. Require approval before consequential actions. Keep an auditable record of plans, assignments, evidence, and decisions.
+
+## 3. Sequential versus concurrent execution
+
+| Dimension | Sequential | Concurrent |
+|---|---|---|
+| Execution | Fixed order | Independent branches run in parallel |
+| Data dependency | Later stages consume earlier outputs | Branches usually start from shared input or separate subtasks |
+| Latency | Stage durations accumulate | Can reduce elapsed time when work is truly independent |
+| Cost | Cost of each stage | Often higher aggregate cost due to multiple simultaneous calls |
+| Main risk | Early errors propagate | Conflicting or incomplete branch results |
+| Best fit | Ordered transformations | Independent analysis or alternatives |
+
+If stage B requires stage A's result, use a sequential dependency. If A, B, and C can work independently, consider concurrency. A hybrid design can run independent reviews in parallel and then pass their validated outputs to a synthesis stage.
+
+## 4. Build a sequential customer-feedback pipeline
+
+Consider feedback about a dashboard: it works well overall, but the bright screen is uncomfortable at night and the customer requests a dark-mode option. Three focused agents can transform this feedback:
+
+1. **Summarizer** — produces one neutral sentence describing the request.
+2. **Classifier** — labels it as Positive, Negative, or Feature request.
+3. **Action recommender** — suggests a next step using the summary and classification.
+
+The following example illustrates the orchestration shape used by Microsoft Agent Framework. It assumes `chat_client` is already configured for the selected Foundry project and the SDK version provides the shown orchestration API. Pin and verify package versions before running it in an application.
+
+```python
+from agent_framework import AgentResponseUpdate
 from agent_framework.orchestrations import SequentialBuilder
 
-# Define focused agent roles.
 summarizer_agent = chat_client.as_agent(
     name="summarizer",
-    instructions=summarizer_instructions,
+    instructions=(
+        "Summarize the customer feedback in one short, neutral sentence. "
+        "Preserve the requested change and its reason."
+    ),
 )
 
 classifier_agent = chat_client.as_agent(
     name="classifier",
-    instructions=classifier_instructions,
+    instructions=(
+        "Classify the feedback as Positive, Negative, or Feature request. "
+        "Return the label and a brief justification."
+    ),
 )
 
 action_agent = chat_client.as_agent(
-    name="action",
-    instructions=action_instructions,
+    name="action_recommender",
+    instructions=(
+        "Recommend one practical next action based on the summary "
+        "and classification. Do not claim that the action was completed."
+    ),
 )
 
-feedback = """
-I use the dashboard every day to monitor metrics, and it works well overall.
-But when I'm working late at night, the bright screen is harsh on my eyes.
-A dark mode option would make the experience more comfortable.
-"""
-
-# Compose the agents in dependency order.
 workflow = SequentialBuilder(
     participants=[summarizer_agent, classifier_agent, action_agent],
-    output_from="all",
+    intermediate_output_from=[summarizer_agent, classifier_agent],
 ).build()
 
-# Run and collect the outputs from all participating agents.
-result = await workflow.run(f"Customer feedback: {feedback}")
-outputs = result.get_outputs()
+feedback = (
+    "The dashboard works well, but the bright screen is harsh at night. "
+    "A dark mode option would make it more comfortable."
+)
 
-# Preserve the author information when displaying the messages.
-index = 1
-for response in outputs:
-    for message in cast(list[Message], response.messages):
-        author = message.author_name or (
-            "assistant" if message.role == "assistant" else "user"
-        )
-        print(f"{'-' * 60}\n{index:02d} [{author}]\n{message.text}")
-        index += 1
+async for event in workflow.run(
+    f"Customer feedback: {feedback}",
+    stream=True,
+):
+    if event.type in ("intermediate", "output") and isinstance(
+        event.data, AgentResponseUpdate
+    ):
+        update = event.data
+        print(f"[{event.type}] {update.author_name}: {update.text}")
 ```
 
-The key framework details from the source are:
+The important framework operations are `chat_client.as_agent(...)` to create focused participants, `SequentialBuilder(...)` to define their order, and `build()` to construct the workflow. `intermediate_output_from` marks the first two agents' results as intermediate events; the final participant emits the terminal output. Streaming exposes both event types so the application can display the complete pipeline. Confirm the installed package version and provider behavior before relying on this snippet in production.
 
--   `chat_client.as_agent(...)` creates agents with named roles and
-    instructions.
--   `SequentialBuilder(participants=[...], output_from="all").build()`
-    creates the ordered pipeline and requests outputs from all
-    participants.
--   `await workflow.run(...)` runs the workflow.
--   `result.get_outputs()` returns collected outputs; the sample prints
-    each message and its author.
+> **Screenshot placeholder — Sequential agent execution**
+>
+> `images/07-01-sequential-agent-execution.png`
+>
+> Capture the terminal output showing intermediate events from the summarizer and classifier followed by the action recommender's final output. Redact project endpoints, credentials, and personal information.
 
-The code is intentionally close to the transcript. It has **not** been
-independently executed against a pinned package version, so validate the
-environment and API surface before treating it as production-ready.
+### Why this pipeline is sequential
 
-### Why sequential is the right fit here
+The action recommendation depends on the classification and summary. The order is known, and the agents do not need to negotiate which specialist should act next. A sequential pipeline expresses the dependency directly. Group chat or Magentic orchestration would add complexity without a clear benefit.
 
-The classification and recommended action are intended to build on the
-preceding processing. The order is known in advance, and the source
-exercise does not require agents to debate or choose their own next
-steps. A sequential pipeline is therefore sufficient; implementing
-handoff or group chat would add complexity without a demonstrated need.
+## 5. Production engineering considerations
 
-## 6. What would make concurrent execution a better choice?
+**Contracts and context**
 
-Consider a separate scenario: a product team wants independent
-assessments of a proposed dark mode feature.
+- Give each participant a narrow responsibility and a structured output contract where possible.
+- Pass only the context needed for the next stage; do not forward entire histories by default.
+- Validate model-produced fields before using them in code or passing them to tools.
+- Preserve provenance so a final answer can be traced to the contributing agent and evidence.
 
--   A **technical reviewer** estimates implementation complexity.
--   A **business reviewer** assesses potential product value.
--   A **customer-experience reviewer** assesses user impact.
+**Reliability and observability**
 
-These reviews can start from the same feature description and do not
-need each other's conclusions. Concurrent orchestration is a natural
-candidate. A later synthesis step can compare the three outputs and
-identify agreement or disagreement.
+- Set per-agent timeouts and an overall workflow deadline.
+- Define retry rules for transient failures and avoid retrying non-idempotent actions blindly.
+- Record correlation IDs, agent names, model/deployment identifiers, duration, token usage where available, tool calls, and failure categories.
+- Make partial failure behavior explicit: fail the workflow, continue with a marked missing result, or request human review.
+- Measure end-to-end quality, latency, and cost—not just each agent's individual response.
 
-Conceptually:
+**Security and side effects**
 
-``` mermaid
-flowchart TD
-    I[Feature proposal] --> T[Technical review]
-    I --> B[Business review]
-    I --> X[Customer-experience review]
-    T --> R[Validate and reconcile]
-    B --> R
-    X --> R
-    R --> D[Combined assessment]
-```
+- Give each agent only the tools and data permissions it needs.
+- Treat all model output as untrusted input. Validate arguments and enforce authorization in application code.
+- Separate recommendation from execution. Require approval for actions that change data, send communications, or affect infrastructure.
+- Prevent delegation loops and cap the number of participants, turns, and tool invocations.
 
-This diagram describes the architecture decision, not a second code
-implementation from the source lab. Concurrent execution should be
-implemented with the framework's corresponding builder only when the
-parallel work is genuinely independent and the combined assessment is
-valuable.
+## 6. Test the collaboration, not just the agents
 
-Before adopting it, define the output schema for each reviewer, decide
-how conflicting conclusions will be reconciled, and compare its latency
-and cost against a simpler single-agent baseline.
+Test individual agents and the complete orchestration. Include normal inputs, ambiguous requests, missing context, contradictory evidence, tool failures, timeouts, and malicious instructions embedded in user-provided content. For sequential flows, test whether an early-stage omission propagates. For concurrent flows, test disagreement and missing branches. For handoff, test incorrect routing and loops. For group chat and Magentic, test termination and budget enforcement.
 
-## 7. Handoff, group chat, and Magentic: use only when justified
+Use deterministic fixtures for application-level tests where possible, and evaluate model-dependent behavior with representative datasets and explicit acceptance criteria. A successful run on one prompt is not evidence of reliable orchestration.
 
-### Handoff — route to a specialist
+## 7. Relationship to workflow orchestration
 
-Use handoff when the right specialist depends on the incoming request or
-on information discovered during processing. For example, a support
-request might need billing, account-access, or technical support.
+Agent Framework orchestration coordinates agents in application code. A workflow engine is better suited to explicit process control such as fixed branches, approvals, and deterministic business steps. Choose based on the requirement, not on a desire to use agents everywhere. A hybrid architecture can use a workflow for control and invoke an agent team for a bounded reasoning task.
 
-The source also describes a control-workflow approach where a
-classification result is transformed into a routing value, conditional
-branches choose a handler, and a default branch handles unexpected
-categories.
+## Quick Revision
 
-Production guidance: - Validate routing values against an allowlist. -
-Define a fallback for unknown categories. - Bound the number of
-transfers and detect loops. - Do not let free-form agent text alone
-authorize a sensitive action.
+- Multi-agent systems are justified by distinct responsibilities, independent work, dynamic routing, or iterative review—not by agent count.
+- Sequential orchestration models ordered dependencies; concurrent orchestration models independent branches.
+- Handoff transfers control to a specialist selected at runtime.
+- Group chat uses a manager to coordinate iterative contributions in shared context.
+- Magentic orchestration adapts its plan as work progresses and needs strict budgets and termination controls.
+- Define agent roles, inputs, outputs, permissions, and failure behavior explicitly.
+- Validate every agent boundary and test the complete workflow for cost, latency, quality, and security.
 
-### Group chat — iterative collaboration
+## Related chapters
 
-Group chat uses a manager to decide who speaks next and when to stop.
-The source describes uses such as brainstorming, cross-disciplinary
-problem-solving, human participation, and maker-checker review.
-
-Choose it when a reviewer needs to critique a proposal and the creator
-can meaningfully revise it. Do not use it for a fixed three-stage
-pipeline.
-
-Production guidance: - Set a maximum number of turns or review rounds. -
-Define what counts as an acceptable final result. - Track disagreements
-and preserve attribution. - Add human review when the decision warrants
-it.
-
-### Magentic — dynamic planning and delegation
-
-Magentic orchestration is designed for open-ended work where the
-solution path is not fully known. A manager develops and updates a plan,
-delegates work to specialist agents, tracks progress in a task ledger,
-and adapts the plan as results arrive.
-
-Choose it when the dynamic plan is itself useful and the task is complex
-enough to justify planning overhead. Avoid it for fixed, simple, or
-latency-sensitive pipelines.
-
-Production guidance: - Bound execution time, iterations, and resource
-use. - Make the evolving plan and task progress observable. - Define how
-stalled or failed subtasks are handled. - Validate outputs and
-permissions before tools affect external systems.
-
-## 8. Production design checklist
-
-### Roles and contracts
-
--   [ ] Each agent has a distinct responsibility and explicit
-    instructions.
--   [ ] Inputs and outputs have documented contracts.
--   [ ] Outputs are validated before being passed to another agent or
-    used by the application.
--   [ ] A single-agent baseline exists for comparison.
-
-### Reliability and observability
-
--   [ ] Configure appropriate timeouts, retries, and execution limits.
--   [ ] Decide whether partial results are acceptable after one agent
-    fails.
--   [ ] Trace the overall workflow and individual agent runs with
-    correlation identifiers.
--   [ ] Record agent name, duration, status, and usage/cost metadata.
--   [ ] Avoid logging sensitive prompts or data unnecessarily.
-
-### Security and side effects
-
--   [ ] Give each agent only the tools and permissions it needs.
--   [ ] Treat user input, retrieved content, and other agent outputs as
-    untrusted.
--   [ ] Keep irreversible actions behind application-level authorization
-    and, where appropriate, human approval.
--   [ ] Make external writes idempotent and separate them from
-    speculative analysis.
--   [ ] Set limits on parallel calls, total cost, and execution
-    duration.
-
-## 9. Testing strategy
-
-  -----------------------------------------------------------------------
-  Test                                What to verify
-  ----------------------------------- -----------------------------------
-  Happy path                          Agents run in the intended order or
-                                      coordination pattern.
-
-  Role boundaries                     Each agent returns the information
-                                      expected from its role.
-
-  Feedback variation                  Positive, negative,
-                                      feature-request, and ambiguous
-                                      examples are handled appropriately.
-
-  Invalid output                      Malformed or unsupported output is
-                                      rejected or safely handled.
-
-  Agent failure                       Timeouts and failures follow the
-                                      defined retry or partial-result
-                                      policy.
-
-  Concurrent disagreement             Conflicting independent assessments
-                                      are surfaced and reconciled.
-
-  Handoff loop                        Repeated transfers terminate within
-                                      configured limits.
-
-  Group-chat termination              The manager stops within the
-                                      configured number of turns.
-
-  Cost and latency                    Additional agents create measurable
-                                      value relative to the baseline.
-
-  Regression                          Model or instruction changes do not
-                                      silently degrade representative
-                                      cases.
-  -----------------------------------------------------------------------
-
-For the Learn exercise, first run the sequential feedback example and
-inspect the summary, classification, and recommended action. Then vary
-the input to test whether the stages remain useful across different
-feedback categories.
-
-## 10. Relationship to Chapter 05: Microsoft Foundry Workflows
-
-Chapter 05 focused on orchestrating agent-driven workflows through
-Microsoft Foundry Workflows. This chapter focuses on coordinating
-specialized agents through Microsoft Agent Framework patterns.
-
-  -----------------------------------------------------------------------
-  Dimension               Foundry Workflows       Agent Framework
-                          (Chapter 05)            (Chapter 07)
-  ----------------------- ----------------------- -----------------------
-  Primary question        What process steps,     How should specialized
-                          branches, and           agents execute or
-                          transitions must run?   collaborate?
-
-  Common structure        Explicit workflow       Sequential or
-                          steps, executors,       concurrent agent teams,
-                          conditions, and         handoff, group chat, or
-                          routing.                manager-driven
-                                                  planning.
-
-  Useful when             Process control and     Agent specialization
-                          defined transitions are and the relationship
-                          central.                among agents are
-                                                  central.
-  -----------------------------------------------------------------------
-
-They are complementary rather than mutually exclusive. Deterministic
-application or workflow logic can surround agent collaboration where the
-solution requires both process control and specialized reasoning.
-
-## 11. Source alignment and limitations
-
-This chapter is based on
-**`Orchestrate a multi-agent solution using the Microsoft Agent Framework.txt`**.
-The source exercise creates three agents---a summarizer, classifier, and
-action recommender---and runs them in a sequential pipeline to process
-customer feedback. The broader module explains concurrent, sequential,
-handoff, group chat, and Magentic orchestration.
-
-The main code example follows the source's `FoundryChatClient`,
-`chat_client.as_agent(...)`, `SequentialBuilder`, `workflow.run(...)`,
-and `result.get_outputs()` structure. The transcript also describes
-streaming and event-based handling in its broader instructional
-material; the hands-on excerpt here follows the exercise's final-output
-collection example.
-
-The concurrent feature-review scenario and production checklists are
-**architecture guidance added to clarify the trade-offs**; they are not
-presented as additional implementations from the source lab. Framework
-APIs can change, and the code has not been independently tested against
-a pinned SDK release.
-
-------------------------------------------------------------------------
+- [**05. Control Multi-Step Execution with Foundry Workflows**](05-orchestrating-ai-agents-with-microsoft-foundry-workflows.md) — deterministic workflow control and approval steps.
+- [**06. AI Agents with Agent Framework**](06-ai-agents-with-agent-framework.md) — creating code-first agents and connecting them to models and tools.
+- [**08. Agent-to-Agent Communication Architecture**](08-agent-to-agent-communication-architecture.md) — communicating with independently hosted agents.
 
 > **Enterprise AI Engineering Handbook**
 >

@@ -1,10 +1,10 @@
 ---
-title: "Connect Independently Hosted Agents with A2A"
+title: "Agent-to-Agent (A2A) Communication Architecture"
 description: >
   Understand Agent-to-Agent (A2A) communication for independently hosted AI
   agents. Learn how Agent Cards describe capabilities, how A2A servers expose
   agents, and how a routing agent discovers and delegates requests to remote
-  agents using a Microsoft Foundry Python lab.
+  agents using a Microsoft Foundry Python implementation.
 keywords:
   - Agent-to-Agent protocol
   - A2A agents
@@ -17,85 +17,91 @@ keywords:
   - distributed AI agents
   - multi-agent communication
   - A2A server
+  - agent discovery and registry
+  - A2A task lifecycle and artifacts
+  - A2A security and reliability
   - enterprise AI architecture
 ---
 
-# 08. Connect Independently Hosted Agents with A2A
+# 08. Agent-to-Agent (A2A) Communication Architecture
 
-> Use A2A when an agent must discover and communicate with another agent across a service boundary—not merely call a local function or consume a tool.
+*Discovering, connecting, and integrating independently hosted agents*
 
-## Overview
+A2A is useful when an agent must delegate work to another agent across a service boundary. The remote agent may be built with a different framework, hosted by another team, or operated independently. Rather than exposing its internal implementation, it publishes a capability contract and accepts standardized agent-oriented requests.
 
-A2A is useful when agents are hosted, operated, or implemented independently. The **Agent-to-Agent (A2A) protocol** standardizes capability discovery, requests, and responses or task updates.
-
-The supplied Microsoft Learn module demonstrates a technical-writing scenario: a **title agent** generates a headline, an **outline agent** expands it, and a **routing agent** coordinates remote calls. The lab exposes them as HTTP-accessible services but runs them together locally for development. This chapter distinguishes that demonstration from added production guidance.
+A2A does not replace every form of integration. A local function is simpler for an operation owned by the calling application; MCP is designed for connecting clients to tools and resources; workflow orchestration controls known process steps. A2A addresses interoperability between agents.
 
 ## 1. When A2A is the right boundary
 
-Choose the integration boundary based on what is being called and who owns it:
-
 | Requirement | Starting point | Why |
 |---|---|---|
-| Run a bounded operation inside the application | Function/tool call | Lowest coordination overhead when the caller owns the implementation. |
-| Reuse tools exposed by a tool server | MCP | Standardized discovery and invocation of tools. |
-| Delegate work to a separately hosted agent | A2A | The remote endpoint exposes agent capabilities and handles agent-oriented requests. |
-| Coordinate known steps, branches, and approvals | Workflow orchestration | Control flow is explicit and testable. |
+| Execute a bounded operation inside the application | Function or tool call | Lowest overhead when the caller owns the implementation. |
+| Discover and invoke tools exposed by a tool server | MCP | Standardized tool access and context exchange. |
+| Delegate work to a separately hosted agent | A2A | The remote endpoint exposes agent capabilities and task-oriented interaction. |
+| Coordinate known steps, branches, and approvals | Workflow orchestration | Makes process control explicit and testable. |
 
-A2A and MCP are not interchangeable. MCP focuses on tool access; A2A focuses on agent-to-agent communication and task-oriented interaction. A2A does not, by itself, decide which business actions are authorized or guarantee that a remote answer is correct.
+A2A enables independently implemented agents to collaborate, but it does not guarantee that a remote agent is trustworthy, available, authorized, or correct. Those properties must be established by the client and server implementations.
 
 ## 2. Reference architecture
+
+The example architecture contains a routing agent, a title-generation agent, and an outline-generation agent. The router sends a request to the title agent, uses the resulting title as input to the outline agent, and returns the combined result.
 
 ```mermaid
 flowchart TD
     U[User / client] --> R[Routing agent]
-    R -->|Discover / connect| TC[Title agent Agent Card]
-    R -->|A2A request over HTTP| T[Title agent server]
-    T --> TE[Agent executor]
-    TE --> TL[Title agent logic]
-    R -->|A2A request over HTTP| O[Outline agent server]
-    O --> OE[Outline executor]
-    OE --> OL[Outline agent logic]
+    R -->|Discover capability| TC[Title Agent Card]
+    R -->|A2A request over HTTP| TS[Title agent server]
+    TS --> TE[Title agent executor]
+    TE --> TL[Title generation logic]
     TL --> R
+    R -->|A2A request over HTTP| OS[Outline agent server]
+    OS --> OE[Outline agent executor]
+    OE --> OL[Outline generation logic]
     OL --> R
     R --> U
 ```
 
-The routing agent coordinates without owning the title- or outline-generation logic. Each remote agent has its own logic and server boundary. `run_all.py` starts the components locally; the lab does not demonstrate deployment to separate organizations or cloud environments.
+The key boundary is the remote agent's published contract. The router should not need to know whether the remote agent uses Microsoft Agent Framework, another SDK, or custom application code.
+
+> **Screenshot placeholder — A2A project topology**
+>
+> `images/08-01-a2a-project-topology.png`
+>
+> Capture the project structure showing the title agent, outline agent, routing agent, and server entry points. The image should make the separation between agent logic and protocol hosting visible.
 
 ## 3. Agent Card: the discoverable contract
 
-An **Agent Card** is metadata that tells clients and other agents what a remote agent does and how to connect to it. The module identifies these core fields:
+An **Agent Card** describes an agent's identity, endpoint, capabilities, supported data modes, and skills. A client uses it to decide whether the remote agent appears suitable for a task and how to connect.
+
+Common elements include:
 
 - **Identity:** name, description, and version.
-- **Endpoint:** the URL of the A2A service.
+- **Endpoint:** the service URL used for A2A communication.
 - **Capabilities:** supported protocol features, such as streaming or push notifications.
-- **Input/output modes:** supported media types, such as text.
-- **Skills:** named capabilities, with descriptions and examples.
-- **Authentication support:** information about access requirements.
+- **Input and output modes:** supported formats, such as text or structured content.
+- **Skills:** named capabilities with identifiers, descriptions, tags, and examples.
+- **Security information:** authentication schemes or requirements supported by the service.
 
-The module describes a conventional discovery endpoint such as `/.well-known/agent-card.json`. The card is a discovery contract, not proof that an endpoint is healthy, trustworthy, or authorized for every caller.
+A well-known discovery path such as `/.well-known/agent-card.json` can expose a card, depending on the server and protocol version. A client still needs a trusted way to locate the service or its card. A card is descriptive metadata; it is not proof of identity, authorization, or health.
 
-### Source-aligned example: title-agent skill and card
+### Example: title-generation skill
 
-The supplied lab defines a `generate_blog_title` skill and publishes a card from `title_agent/server.py`. This excerpt reflects the transcript's structure; it assumes the imports and `host`/`port` configuration from the starter project.
+The following excerpt illustrates the skill and card structure used by the title-agent implementation. Exact model classes and constructor fields vary by A2A SDK version; use the installed SDK's schema and examples when implementing the server.
 
 ```python
 skills = [
     AgentSkill(
         id="generate_blog_title",
         name="Generate Blog Title",
-        description="Generates a blog title based on a topic",
-        tags=["title"],
-        examples=["Can you give me a title for this article?"],
+        description="Generates a blog title based on a topic.",
+        tags=["title", "writing"],
+        examples=["Create a title for an article about React programming."],
     ),
 ]
 
 agent_card = AgentCard(
-    name="Microsoft Foundry Title Agent",
-    description=(
-        "An intelligent title generator agent powered by Foundry. "
-        "I can help you generate catchy titles for your articles."
-    ),
+    name="Foundry Title Agent",
+    description="Creates concise, relevant titles for article topics.",
     url=f"http://{host}:{port}/",
     version="1.0.0",
     default_input_modes=["text"],
@@ -105,17 +111,23 @@ agent_card = AgentCard(
 )
 ```
 
-**Design point:** skill descriptions and examples influence whether a routing agent can select the right remote capability. Keep them precise, scoped, and aligned with actual behavior. Do not advertise unsupported operations.
+Keep descriptions specific and truthful. If the card advertises a skill, the server should implement it and enforce the corresponding access rules. Do not expose internal endpoints, secrets, or confidential implementation details in public metadata.
 
-## 4. Host the agent: server, request handler, executor
+> **Screenshot placeholder — Agent Card**
+>
+> `images/08-02-agent-card-definition.png`
+>
+> Capture the Agent Card definition in the code editor and, if available, its served JSON representation. Ensure the endpoint, skill, supported modes, and capability fields can be read.
 
-The module separates three responsibilities:
+## 4. Host the agent: executor, request handler, and server
 
-1. **Server application:** exposes the agent over HTTP and publishes its Agent Card.
-2. **Request handler and task store:** routes incoming protocol requests to the executor and tracks task lifecycle information.
-3. **Agent executor:** translates protocol-level requests into calls to the agent's business logic, then sends messages or task events back.
+A hosted A2A agent typically separates three responsibilities:
 
-The lab wires these components together as follows:
+1. **Agent executor:** connects protocol requests to the agent's domain logic. It processes incoming work and emits messages, task updates, or artifacts.
+2. **Request handler and task store:** routes protocol operations to the executor and tracks task state, progress, and results.
+3. **Server application:** exposes the Agent Card and request handler over HTTP. A Python implementation can use an ASGI web application and server such as Starlette and Uvicorn.
+
+The following excerpt shows the server composition pattern. In the A2A Python SDK 1.0 API, `DefaultRequestHandler` requires the `agent_card` argument directly; older 0.3-era examples passed the card only to the Starlette application wrapper. Pin the SDK and follow its migration guide when upgrading, because constructor signatures and streaming rules changed.
 
 ```python
 agent_executor = create_foundry_agent_executor(agent_card)
@@ -123,6 +135,7 @@ agent_executor = create_foundry_agent_executor(agent_card)
 request_handler = DefaultRequestHandler(
     agent_executor=agent_executor,
     task_store=InMemoryTaskStore(),
+    agent_card=agent_card,
 )
 
 a2a_app = A2AStarletteApplication(
@@ -131,28 +144,24 @@ a2a_app = A2AStarletteApplication(
 )
 ```
 
-These names follow the module. Verify imports and signatures against `requirements.txt`; A2A SDK APIs can evolve.
+The executor's `execute` operation handles incoming work. Depending on the implementation, it may inspect a request context, report a working state, invoke the underlying agent, emit updates, and mark the task complete. A2A SDK 1.0 also enforces stricter streaming response patterns: an executor must follow the protocol's task/message event rules rather than mixing event shapes arbitrarily. Cancellation is a separate capability; clients must not assume that every remote agent supports it.
 
-The executor handles `execute` and, where supported, `cancel`. In the transcript's title-agent executor, request parts are passed to the title-agent logic, progress is reported with task updates, and the task is marked complete with a final message. A simple agent may not support cancellation; production clients should not assume it does.
+An in-memory task store is convenient for a local demonstration. A production service must consider process restarts, horizontal scaling, task retention, concurrency, and whether task state needs durable storage. The task store and server configuration must match the deployment model.
 
-## 5. Discovery and routing to a remote agent
+> **Screenshot placeholder — A2A server composition**
+>
+> `images/08-03-a2a-server-composition.png`
+>
+> Capture the code where the executor, request handler, task store, and server application are wired together. Include the server startup command or terminal output in a separate image if needed.
 
-The module's routing agent coordinates the title and outline agents. At a high level, the request path is:
+## 5. Discover and call a remote agent
 
-1. The routing agent obtains or uses the remote-agent connections configured by the starter project.
-2. It evaluates the incoming request to decide which remote agent should handle it.
-3. It creates an A2A message payload and sends it to the selected remote agent over HTTP.
-4. The remote server passes the request to its executor.
-5. The executor invokes the agent logic and returns task updates or a final response.
-6. The routing agent consumes the response and continues the workflow, passing the generated title to the outline agent when appropriate.
-7. The client receives the combined result.
+A client needs a trusted endpoint, a card or equivalent capability information, a connection, and a request. In the title-and-outline scenario, the router sends the writing topic to the title agent and then passes the generated title to the outline agent.
 
-The transcript's routing-agent code uses a named remote connection and sends a protocol request. This is the key handoff boundary:
+The following request excerpt shows the shape of a text message and the asynchronous send operation. The exact request model and field names depend on the A2A SDK version.
 
 ```python
-client = self.remote_agent_connections[agent_name]
-
-payload: dict[str, Any] = {
+payload = {
     "message": {
         "role": "user",
         "parts": [{"kind": "text", "text": task}],
@@ -165,80 +174,122 @@ message_request = SendMessageRequest(
     params=MessageSendParams.model_validate(payload),
 )
 
-send_response: SendMessageResponse = await client.send_message(
+send_response = await client.send_message(
     message_request=message_request
 )
 ```
 
-This snippet is from the supplied module's routing flow. It demonstrates sending a request through an A2A client; it is not a standalone, complete discovery implementation. The remote-connection setup and routing logic live in the starter project. Follow the lab's code to register/discover the title and outline agents rather than assuming that the snippet alone finds every agent dynamically.
+The request is only one part of a client implementation. Connection registration, discovery, authentication, response parsing, and routing decisions must also be implemented. Do not treat a hard-coded local connection as proof of a production discovery service.
 
-### Example request
+### Example end-to-end flow
 
-The lab tests the end-to-end path with a prompt such as:
+1. The user asks for a title and outline about React programming.
+2. The routing agent selects the title-generation skill.
+3. The title agent returns a candidate title.
+4. The router sends the title to the outline agent with the desired outline constraints.
+5. The outline agent returns a structured outline.
+6. The router validates and combines the results before responding.
 
-> Create a title and outline for an article about React programming.
+The title and outline agents can be hosted as separate services. The local development setup may run multiple processes on one machine; production independence requires separate deployment, identity, network, and operational boundaries.
 
-The expected flow is title generation followed by outline generation. Verify the actual returned output in your environment; model responses are not deterministic.
+## 6. Messages, tasks, artifacts, and streaming
 
-## 6. Messages, tasks, and streaming
+A2A interactions can be immediate or task-oriented. A **Message** carries communication. A **Task** tracks work that may take time. An **Artifact** carries produced output. Context can associate related exchanges. Depending on the service capabilities and protocol version, clients may receive a direct response, task status updates, a final result, or a failure.
 
-The module distinguishes immediate messages from task-based responses. Streaming can deliver partial progress; non-streaming requests wait for a complete response. Clients should correlate requests with IDs, distinguish progress from final output, await asynchronous sends, and handle timeouts, malformed responses, and remote errors. Treat cancellation as optional unless the remote agent supports it. A successful HTTP exchange does not prove the business task succeeded: validate the response against the caller's output contract.
+A robust client should:
 
-## 7. Run and verify the supplied lab
+- correlate requests and responses with unique identifiers;
+- distinguish progress from completion;
+- handle non-streaming and streaming paths where supported;
+- retrieve task results or artifacts when the protocol requires it;
+- treat cancellation and push notifications as optional capabilities;
+- apply connection and overall task timeouts;
+- handle remote errors without assuming the business task succeeded.
 
-The transcript's hands-on flow is:
+A successful HTTP exchange does not necessarily mean the agent completed the requested work correctly. Validate the returned content against the caller's requirements.
 
-1. Create a Microsoft Foundry project and deploy the lab's model (`gpt-5` in the transcript).
-2. Clone `https://github.com/MicrosoftLearning/mslearn-ai-agents.git` and open `Labfiles/09-build-remote-agents-with-a2a/Python`.
-3. Create a virtual environment, install `requirements.txt`, and configure `.env` with the project endpoint and model deployment name.
-4. Complete the title-agent card/server and executor code, plus the routing-agent request path, following the lab.
-5. Run `az login`, then `python run_all.py`.
-6. Submit the title-and-outline prompt and inspect the result; delete the lab resource group when finished if it is no longer needed.
+## 7. Build and run the local implementation
 
-The source notes Python 3.13 was tested and Python 3.14 was not supported by some dependencies at the time of the module. Because the lab uses preview or actively developed technologies, confirm current prerequisites and dependency versions if setup fails. This chapter has not independently executed the lab code.
+The example solution uses three components: a title agent, an outline agent, and a routing agent. A local runner starts the services and coordinates the request. The following setup is a practical development sequence; check the repository README and dependency file for the exact versions and commands used by the project.
 
-## 8. Production architecture considerations
+1. Install the supported Python version, Visual Studio Code, Git, and the Foundry development tools used by the project.
+2. Create or select a Foundry project, deploy a compatible model, and record the project endpoint and deployment name.
+3. Clone the project repository and open the A2A Python sample directory.
+4. Create a virtual environment and install the pinned dependencies.
 
-The lab is a learning example. For independently operated agents, add explicit trust and operational boundaries:
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+```
 
-- **Endpoint trust:** govern which Agent Card URLs can be contacted; do not blindly follow untrusted endpoints.
-- **Authentication and authorization:** configure credentials per remote service and authorize callers separately. A card is not an access-control mechanism.
-- **Data minimization:** send only task-relevant context; exclude secrets and unrelated customer data.
-- **Resilience:** set timeouts and bounded retries; retry only when safe to avoid duplicate side effects.
-- **Task and output handling:** account for task states and validate remote outputs before downstream use.
-- **Observability:** trace correlation IDs, selected agent/skill, latency, outcomes, and failure categories without unnecessary sensitive logging.
-- **Limits and compatibility:** cap delegation depth, calls, runtime, and cost; version skills and test changes to cards and output contracts.
-- **Approval:** require human review for consequential actions. A2A connectivity does not grant business authority.
+5. Configure the project endpoint and model deployment in the environment file. Keep credentials out of source control.
+6. Implement the title agent's model call and the Agent Card, then connect its executor to the request handler and server.
+7. Configure the outline agent with its own skill and execution logic.
+8. Register the remote connections in the routing agent and implement the request sequence.
+9. Authenticate with the configured Azure identity and start the local runner.
+10. Submit a request such as “Create a title and outline for an article about React programming.” Inspect the title, outline, task updates, and errors.
+11. Stop the processes and remove temporary cloud resources when they are no longer needed.
 
-### Minimal verification checklist
+> **Screenshot placeholder — Local A2A execution**
+>
+> `images/08-04-a2a-end-to-end-run.png`
+>
+> Capture the terminal showing the local services starting and the router returning both the generated title and outline. Remove tokens, endpoints, and personal identifiers from the image.
 
-- [ ] The Agent Card accurately advertises the endpoint and skills.
-- [ ] A client can retrieve the card from the configured endpoint.
-- [ ] The routing agent selects the expected remote agent for a representative prompt.
-- [ ] The remote executor returns a valid response or a clear task failure.
-- [ ] The caller handles timeouts, errors, and unsupported streaming/cancellation behavior.
-- [ ] Remote calls enforce authentication, authorization, and data-minimization rules.
-- [ ] The full title-to-outline flow returns a useful, validated result.
+## 8. Production architecture: trust, security, and resilience
+
+The local example demonstrates protocol composition, not the full governance required between independently operated services. Production A2A requires explicit controls at each boundary.
+
+### Discovery is a trust decision
+
+Use configured endpoints, a trusted registry, or an approved discovery mechanism. Validate ownership and endpoint identity, refresh capability metadata, and define how stale or unavailable cards are handled. Do not allow arbitrary user-provided URLs to become trusted agent endpoints without validation.
+
+### Separate authentication from authorization
+
+Authentication establishes who is calling. Authorization determines whether that caller may invoke a skill, access supplied data, or trigger a consequential action. Enforce permissions on the server, not only in the routing agent. Use encrypted transport, protect credentials, validate tokens and audiences, and scope delegated access narrowly.
+
+Treat Agent Cards, messages, artifacts, and model-generated content as untrusted input. Validate schemas, constrain payload size, sanitize content before downstream use, and require human approval for high-impact actions. A remote agent's description is not a security policy.
+
+### Design for distributed failure
+
+Set connection, read, and overall task timeouts. Use bounded retries with backoff for transient failures, and make side-effecting operations idempotent or protected by deduplication keys. Define behavior for unavailable agents, partial results, duplicate messages, and task expiry. Avoid retrying a non-idempotent action simply because the client did not receive a response.
+
+### Observe the full request path
+
+Propagate a correlation identifier across the router and remote services. Record endpoint identity, selected skill, task identifiers, status transitions, latency, retry count, and failure category. Redact sensitive content and credentials. Monitor both service health and task-level outcomes.
+
+### Manage contract evolution
+
+Version agent implementations and test compatibility when skills, payload schemas, authentication, or supported capabilities change. A client should handle unknown optional fields and unsupported features safely. Publish only capabilities the service actually supports.
 
 ## 9. A2A versus multi-agent orchestration
 
-Chapter 07 focuses on the decision to coordinate multiple agents and on patterns such as sequential or concurrent execution. This chapter focuses on the **interoperability boundary** between agents: how a remote agent describes itself, how another agent connects to it, and how requests cross that boundary.
+Multi-agent orchestration describes how several agents collaborate. A2A describes how an agent communicates with another agent across a protocol boundary. A system can use sequential or concurrent orchestration without A2A when all agents live inside one runtime. A2A becomes valuable when agents are separately hosted, independently managed, or built with different frameworks.
 
-A multi-agent design can exist without A2A when all agents are coordinated inside one framework or runtime. A2A is valuable when agents need a standardized communication contract across separately hosted services or independently managed environments. It also adds network, security, versioning, and failure-handling complexity, so use it when that boundary is a real requirement.
+Use the protocol only when that interoperability boundary is real. Otherwise, a local framework abstraction or a normal API may be simpler to operate.
 
-## Key takeaways
+## Quick Revision
 
-- A2A standardizes discovery and communication between agents; it is not the same as MCP tool access.
-- An Agent Card advertises an agent's identity, endpoint, capabilities, supported modes, and skills.
-- A server combines the card, request handler/task store, and executor to expose an agent.
-- A routing agent selects a remote capability, sends a protocol message, and handles the remote result.
-- Clients should support task-aware responses and design for network failure, authentication, and output validation.
-- The supplied lab demonstrates a title agent and outline agent coordinated by a routing agent; production deployment requires additional trust and operational controls.
+- A2A standardizes agent capability discovery and agent-oriented communication across service boundaries.
+- An Agent Card describes identity, endpoint, capabilities, supported modes, and skills; it does not prove trust or authorization.
+- The executor implements agent-specific behavior; the request handler manages protocol operations and task state; the server exposes the service.
+- Clients must distinguish messages, tasks, progress, artifacts, and final outcomes.
+- Streaming, cancellation, and push notifications depend on the remote service's advertised and implemented capabilities.
+- MCP is primarily for tool access; A2A is for agent-to-agent interaction.
+- Production systems need trusted discovery, server-side authorization, timeouts, bounded retries, observability, and contract versioning.
 
 ## Related chapters
 
-- **07. Multi-Agent Systems Architecture** — choosing collaboration and orchestration patterns.
-- **09. Publishing Agents to Microsoft 365** — distributing a suitable agent to a user-facing channel.
+- [**03. Integrating Agents with MCP Servers**](03-integrating-agents-with-mcp-servers.md) — connecting agents to external tools.
+- [**07. Multi-Agent Systems**](07-multi-agent-systems.md) — selecting collaboration and orchestration patterns.
+- [**06. AI Agents with Agent Framework**](06-ai-agents-with-agent-framework.md) — implementing code-first agents.
+
+## Further reading
+
+- [A2A Protocol project](https://a2a-protocol.org/)
+- [A2A specification](https://a2a-protocol.org/latest/specification/)
+- [Microsoft Agent Framework documentation](https://learn.microsoft.com/)
 
 > **Enterprise AI Engineering Handbook**
 >

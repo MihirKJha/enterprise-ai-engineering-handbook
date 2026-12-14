@@ -66,7 +66,7 @@ The model proposes an operation; it does not authorize it. The host and the serv
 
 ## 2. Select the integration boundary
 
-The source introduces several ways to connect tools:
+The Azure Foundary introduces several ways to connect tools:
 
 | Approach | Where execution happens | When it can fit |
 |---|---|---|
@@ -92,7 +92,7 @@ The primary implementation below uses client-side dispatch because it makes the 
 > **Status:** Awaiting genuine capture; do not replace with an illustrative mock-up.
 
 
-The lesson's sample function returns recent snowfall for a location using a small in-memory dataset:
+A sample function returning recent snowfall for a location using a small in-memory dataset:
 
 ```python
 import json
@@ -107,7 +107,7 @@ def recent_snowfall(location: str) -> str:
     return json.dumps({"location": location, "snowfall": snow})
 ```
 
-This is useful for understanding the function shape, but it has no runtime validation and returns an untyped JSON string. An unknown location is also represented as a normal-looking result. The following refinement keeps the same sample data while making the contract clearer. It is engineering guidance built around the lesson's example, not a verbatim transcript implementation.
+This is useful for understanding the function shape, but it has no runtime validation and returns an untyped JSON string. An unknown location is also represented as a normal-looking result. The following refinement keeps the same sample data while making the contract clearer. It is engineering guidance built around the earlier example.
 
 ```python
 from dataclasses import asdict, dataclass
@@ -141,7 +141,7 @@ def recent_snowfall(location: str) -> SnowfallResult:
     )
 ```
 
-The dataclass documents the result shape. Type annotations help readers and static-analysis tools, but they do not validate untrusted JSON at runtime. The dispatcher must still validate decoded arguments. The sample only supports Seattle and Denver; a real implementation needs an authoritative source, defined units, and a freshness policy.
+The dataclass documents the result shape. Type annotations help readers and static-analysis tools, but they do not validate untrusted JSON at runtime. The dispatcher must still validate decoded arguments. The sample only supports Seattle and Denver; **a real implementation needs an authoritative source, defined units, and a freshness policy**.
 
 ## 4. Describe the function with JSON Schema
 
