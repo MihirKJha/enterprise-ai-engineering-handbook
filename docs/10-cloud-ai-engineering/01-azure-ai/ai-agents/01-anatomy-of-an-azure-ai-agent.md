@@ -20,8 +20,6 @@ keywords:
 
 # 01. Anatomy of an Azure AI Agent
 
-> **Visual production note:** Screenshot callouts in this chapter are intentional capture placeholders. The original source transcript identifies some specific screenshots, but the supplied image packages do not contain verified matching captures for these workflows. Capture the real current interface before publication.
-
 An AI agent is not simply a chat interface with a longer system prompt. It combines a model with task-oriented instructions, a set of available capabilities, and an execution runtime that can coordinate multiple steps. The model interprets the request and may select a tool; the runtime performs the operation and returns its result so the model can continue.
 
 This chapter builds that mental model around the Microsoft Foundry IT Support Agent exercise. The agent answers employee policy questions using File Search and analyzes a sample performance dataset with Code Interpreter. You will also see how the saved agent is accessed from Visual Studio Code, how generated files are handled, and why saving an agent is different from publishing an application.
@@ -106,24 +104,14 @@ The policy file is sample guidance for employee IT requests. The CSV contains si
 
 ### Configure the agent
 
-> **Screenshot placeholder — 01-01: Foundry project and Agents workspace.**  
-> **Capture:** Capture the Microsoft Foundry project overview with the Agents area selected. Hide tenant IDs, subscription IDs, personal data and unrelated projects.  
-> **Purpose:** Establishes the project boundary and where the agent is created.  
-> **Asset filename:** `images/01-01-foundry-project-and-agents-workspace.png`  
-> **Status:** Awaiting genuine capture; do not replace with an illustrative mock-up.
+![Foundry project and Agents workspace](images/01/01-01-foundry-project-and-agents-workspace.png)
+> **Purpose:** Establishes the project boundary and where the agent is created.
 
-> **Screenshot placeholder — 01-02: IT Support Agent configuration.**  
-> **Capture:** Capture the saved agent configuration showing its name, selected model deployment and instruction field. Do not expose secrets or private endpoint values.  
-> **Purpose:** Shows the model-and-instructions layer described in the chapter.  
-> **Asset filename:** `images/01-02-it-support-agent-configuration.png`  
-> **Status:** Awaiting genuine capture; do not replace with an illustrative mock-up.
+![IT Support Agent configuration.](images/01/01-02-it-support-agent-configuration.png)
+> **Purpose:** Shows the model-and-instructions layer described in the chapter.
 
-> **Screenshot placeholder — 01-03: Agent tools and knowledge attachments.**  
-> **Capture:** Capture the configured File Search and Code Interpreter tools, including the attached IT policy file and sample CSV where the interface displays them.  
-> **Purpose:** Connects the abstract tool layer to the actual lab configuration.  
-> **Asset filename:** `images/01-03-agent-tools-and-knowledge-attachments.png`  
-> **Status:** Awaiting genuine capture; do not replace with an illustrative mock-up.
-
+![Agent tools and knowledge attachments](images/01/01-03-agent-tools-and-knowledge-attachments.png)
+> **Purpose:** Connects the abstract tool layer to the actual lab configuration.
 
 In Microsoft Foundry, open the intended project and create an agent named `it-support-agent`. Select a model deployment available to the project, then configure the following instructions from the exercise:
 
@@ -148,12 +136,8 @@ Use equivalent controls in the current Foundry interface and confirm the saved c
 
 ### Policy question: File Search
 
-> **Screenshot placeholder — 01-04: Grounded policy response.**  
-> **Capture:** Capture the password-reset test result with the tool activity or citations/evidence panel visible, if available in the current interface.  
-> **Purpose:** Demonstrates retrieval-backed answering rather than a text-only response.  
-> **Asset filename:** `images/01-04-grounded-policy-response.png`  
-> **Status:** Awaiting genuine capture; do not replace with an illustrative mock-up.
-
+![Grounded policy response](images/01/01-04-grounded-policy-response.png)
+> **Purpose:** Demonstrates retrieval-backed answering rather than a text-only response.
 
 Try:
 
@@ -194,24 +178,14 @@ When a test fails, check the active agent version, instructions, tool configurat
 
 ## 6. Use the agent from Visual Studio Code
 
-> **Screenshot placeholder — 01-05: Foundry Toolkit resources view.**  
-> **Capture:** Capture the Foundry Toolkit extension in VS Code with project resources and the agent visible. The source transcript explicitly calls for this view.  
-> **Purpose:** Documents the VS Code development experience.  
-> **Asset filename:** `images/01-05-foundry-toolkit-resources-view.png`  
-> **Status:** Awaiting genuine capture; do not replace with an illustrative mock-up.
+![Foundry Toolkit resources view](images/01/01-05-foundry-toolkit-resources-view.png)
+> **Purpose:** Documents the VS Code development experience.
 
-> **Screenshot placeholder — 01-06: Agent tool catalog in VS Code.**  
-> **Capture:** Capture the extension tool catalog. The source transcript explicitly identifies this screenshot.  
-> **Purpose:** Shows how tools/resources are browsed in the extension.  
-> **Asset filename:** `images/01-06-agent-tool-catalog-in-vs-code.png`  
-> **Status:** Awaiting genuine capture; do not replace with an illustrative mock-up.
+![Agent tool catalog in VS Code](images/01/01-06-agent-tool-catalog-in-vs-code.png)
+> **Purpose:** Shows how tools/resources are browsed in the extension.
 
-> **Screenshot placeholder — 01-07: Python client invoking the saved agent.**  
-> **Capture:** Capture the relevant client code and successful run output, with endpoint values and credentials redacted.  
+![Python client invoking the saved agent](images/01/01-06-agent-tool-catalog-in-vs-code.png)
 > **Purpose:** Connects the saved Foundry agent to an application client.  
-> **Asset filename:** `images/01-07-python-client-invoking-the-saved-agent.png`  
-> **Status:** Awaiting genuine capture; do not replace with an illustrative mock-up.
-
 
 The supplied lab uses the Microsoft Foundry Toolkit extension in VS Code. Some labels or older screenshots may still say AI Toolkit. Install the current Microsoft extension, sign in to Azure, select the intended project, refresh its resources, and open the saved agent in the available builder or playground.
 
