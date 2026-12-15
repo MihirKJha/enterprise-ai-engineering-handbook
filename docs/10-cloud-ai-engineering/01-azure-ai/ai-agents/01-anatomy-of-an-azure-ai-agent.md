@@ -104,15 +104,6 @@ The policy file is sample guidance for employee IT requests. The CSV contains si
 
 ### Configure the agent
 
-![Foundry project and Agents workspace](images/01/01-01-foundry-project-and-agents-workspace.png)
-> **Purpose:** Establishes the project boundary and where the agent is created.
-
-![IT Support Agent configuration.](images/01/01-02-it-support-agent-configuration.png)
-> **Purpose:** Shows the model-and-instructions layer described in the chapter.
-
-![Agent tools and knowledge attachments](images/01/01-03-agent-tools-and-knowledge-attachments.png)
-> **Purpose:** Connects the abstract tool layer to the actual lab configuration.
-
 In Microsoft Foundry, open the intended project and create an agent named `it-support-agent`. Select a model deployment available to the project, then configure the following instructions from the exercise:
 
 ```text
@@ -132,18 +123,24 @@ Record the configuration you actually deployed: project, agent name/version, mod
 
 Use equivalent controls in the current Foundry interface and confirm the saved configuration.
 
+![Foundry project and Agents workspace](images/01/01-01-foundry-project-and-agents-workspace.png)
+
+![IT Support Agent configuration.](images/01/01-02-it-support-agent-configuration.png)
+
+![Agent tools and knowledge attachments](images/01/01-03-agent-tools-and-knowledge-attachments.png)
+
 ## 4. Follow a request through the agent
 
 ### Policy question: File Search
-
-![Grounded policy response](images/01/01-04-grounded-policy-response.png)
-> **Purpose:** Demonstrates retrieval-backed answering rather than a text-only response.
 
 Try:
 
 > What's the policy for password resets?
 
 The expected flow is that the request reaches the agent, File Search retrieves relevant passages from `IT_Policy.txt`, and the model uses that evidence to formulate the answer. Check the answer against the source file. A confident response is not proof that retrieval occurred or that the answer is grounded.
+
+![Grounded policy response](images/01/01-04-grounded-policy-response.png)
+
 
 ### Data analysis: Code Interpreter
 
@@ -178,18 +175,17 @@ When a test fails, check the active agent version, instructions, tool configurat
 
 ## 6. Use the agent from Visual Studio Code
 
-![Foundry Toolkit resources view](images/01/01-05-foundry-toolkit-resources-view.png)
-> **Purpose:** Documents the VS Code development experience.
-
-![Agent tool catalog in VS Code](images/01/01-06-agent-tool-catalog-in-vs-code.png)
-> **Purpose:** Shows how tools/resources are browsed in the extension.
-
-![Python client invoking the saved agent](images/01/01-06-agent-tool-catalog-in-vs-code.png)
-> **Purpose:** Connects the saved Foundry agent to an application client.  
-
-The supplied lab uses the Microsoft Foundry Toolkit extension in VS Code. Some labels or older screenshots may still say AI Toolkit. Install the current Microsoft extension, sign in to Azure, select the intended project, refresh its resources, and open the saved agent in the available builder or playground.
+Install the current Microsoft extension, sign in to Azure, select the intended project, refresh its resources, and open the saved agent in the available builder or playground from VS Code.
 
 The key workflow lesson is to save the intended changes before switching contexts. Reopen the saved agent and repeat the same prompt so that the test is against the version you expect.
+
+![Foundry Toolkit resources view](images/01/01-05-foundry-toolkit-resources-view.png)
+
+
+![Agent tool catalog in VS Code](images/01/01-06-agent-tool-catalog-in-vs-code.png)
+
+
+![Python client invoking the saved agent](images/01/01-06-agent-tool-catalog-in-vs-code.png)
 
 ### Python client responsibilities
 
@@ -290,6 +286,7 @@ For the published Agent Application flow described in the source, the endpoint u
 This chapter is grounded in the supplied learning material **Develop AI agents with Microsoft Foundry and Visual Studio Code** and its associated `mslearn-ai-agents` lab. The IT Support Agent, File Search and Code Interpreter setup, four core prompts, VS Code workflow, Python client responsibilities, publishing discussion, and identity boundaries follow that material. The architecture framing and validation record are editorial organization; they do not claim that additional tests were executed.
 
 - [Microsoft Learning: mslearn-ai-agents](https://github.com/MicrosoftLearning/mslearn-ai-agents)
+- [Microsoft Learning](https://learn.microsoft.com/en-us/training/courses/ai-103t00)
 - [Microsoft Foundry documentation](https://learn.microsoft.com/azure/ai-foundry/)
 
 ## Quick Revision

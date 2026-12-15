@@ -22,8 +22,6 @@ keywords:
 
 # 02. Integrating Custom Tools into AI Agents
 
-> **Visual production note:** Screenshot callouts in this chapter are intentional capture placeholders. The original source transcript identifies some specific screenshots, but the supplied image packages do not contain verified matching captures for these workflows. Capture the real current interface before publication.
-
 A model can explain a business process, but it cannot query an inventory database, retrieve a live value, or call an internal API unless the application exposes a capability for it. **Custom tools form the execution boundary between what an agent decides to do and what an application or service is allowed to do.**
 
 This chapter follows the supplied Microsoft Learn material, *Integrate custom tools into your agent*. It uses the lesson's `recent_snowfall` function as a compact example, then makes the execution contract explicit: define the tool, validate its arguments, dispatch only to approved implementations, return a structured result, and test both success and failure paths.
@@ -78,19 +76,6 @@ The Azure Foundary introduces several ways to connect tools:
 The primary implementation below uses client-side dispatch because it makes the security and reliability responsibilities visible. The other options are architectural alternatives, not extra steps that every solution must combine.
 
 ## 3. Define the tool contract
-
-> **Screenshot placeholder — 02-01: recent_snowfall function implementation.**  
-> **Capture:** Capture the Python function implementation in the editor, including its supported sample locations.  
-> **Purpose:** Shows the implementation behind the tool contract.  
-> **Asset filename:** `images/02-01-recent-snowfall-function-implementation.png`  
-> **Status:** Awaiting genuine capture; do not replace with an illustrative mock-up.
-
-> **Screenshot placeholder — 02-02: Function tool schema.**  
-> **Capture:** Capture the FunctionTool definition and JSON Schema parameters, including required fields and strict setting.  
-> **Purpose:** Makes the model-facing contract visible.  
-> **Asset filename:** `images/02-02-function-tool-schema.png`  
-> **Status:** Awaiting genuine capture; do not replace with an illustrative mock-up.
-
 
 A sample function returning recent snowfall for a location using a small in-memory dataset:
 
@@ -184,13 +169,6 @@ Use the import path and constructor supported by the SDK version installed in yo
 A schema helps constrain model-generated arguments; it does not prove that the request is valid for the business or that the caller is authorized.
 
 ## 5. Validate and dispatch at the host boundary
-
-> **Screenshot placeholder — 02-03: Tool-call dispatch and execution result.**  
-> **Capture:** Capture the application handling the returned function call, validating arguments, invoking the implementation and returning the result. Redact environment variables and secrets.  
-> **Purpose:** Shows that function execution occurs at the host/application boundary.  
-> **Asset filename:** `images/02-03-tool-call-dispatch-and-execution-result.png`  
-> **Status:** Awaiting genuine capture; do not replace with an illustrative mock-up.
-
 
 The dispatcher should accept only known tool names and validate arguments before execution. It should return a stable result envelope and avoid exposing internal exception details to the model.
 
@@ -370,18 +348,13 @@ For a real API or database integration, also test dependency failures, timeouts,
 
 ## 8. Hosted integration options
 
-> **Screenshot placeholder — 02-04: Azure Functions or OpenAPI configuration (if demonstrated).**  
-> **Capture:** Capture the actual integration configuration only if the corresponding path is implemented in the lab. Otherwise omit this figure; do not substitute a generic portal screen.  
-> **Purpose:** Optional evidence for the alternative integration patterns.  
-> **Asset filename:** `images/02-04-azure-functions-or-openapi-configuration-if-demonstrated.png`  
-> **Status:** Awaiting genuine capture; do not replace with an illustrative mock-up.
-
-
 ### Azure Functions
 
 The source introduces Azure Functions as a way to host tool logic outside the client process. Its example uses queue-based input and output bindings to illustrate server-side execution. This can be appropriate when work should run independently of the client or when the tool needs a server-side integration boundary.
 
 Before adopting the pattern, define who owns authentication, validation, retries, deadlines, observability, and the response contract. Confirm the current binding and Foundry integration requirements in the relevant Azure documentation.
+
+![Custom tool using Azure Functions](images/02/02-01-azure-functions-configuration.png)
 
 ### OpenAPI specification tools
 
@@ -391,13 +364,17 @@ The supplied transcript contains a version discrepancy: its explanation refers t
 
 An OpenAPI document describes how to call an API; the API must still enforce its own authorization, business rules, validation, and rate limits.
 
+![Custom tool using OpenAPI specification -I](images/02/02-01-azure-openapi-configuration-1.png)
+
+![Custom tool using OpenAPI specification -II](images/02/02-01-azure-openapi-configuration-2.png)
+
 ### Azure Logic Apps
 
 The source also presents Logic Apps as a low-code workflow option for connecting services and actions. It may fit integration processes that are better represented as a managed workflow than as custom code. The workflow's trigger, permissions, failure behavior, and approval steps still need to be designed explicitly.
 
 ## 9. Source exercise: astronomy assistant
 
-The supplied lesson also demonstrates an astronomy-oriented assistant with multiple functions. Its purpose is to show that an agent can combine several capabilities rather than relying on one function. One tool can retrieve information, another can calculate or transform it, and a later operation can prepare a report.
+The Mslearn lesson also demonstrates an astronomy-oriented assistant with multiple functions. Its purpose is to show that an agent can combine several capabilities rather than relying on one function. One tool can retrieve information, another can calculate or transform it, and a later operation can prepare a report.
 
 The architectural lesson is to keep each tool narrow and explicit. Give each operation a clear name, description, input contract, output shape, and side-effect classification. If a tool writes a file or sends information to another system, treat it as a consequential operation: validate the destination, restrict permissions, and request confirmation where the business process requires it. Do not treat a successful demo as proof that the same workflow is safe for production data.
 
@@ -420,6 +397,8 @@ The architectural lesson is to keep each tool narrow and explicit. Give each ope
 
 This chapter is grounded in the supplied **Integrate custom tools into your agent** learning material. It preserves the snowfall function, JSON-schema-based `FunctionTool` definition, client-side function dispatch, call-output correlation, Azure Functions, OpenAPI, Logic Apps, and the astronomy assistant exercise. Typed result contracts, runtime validation, structured error envelopes, testing, timeout/retry guidance, and the production checklist are editorial engineering enhancements and are identified as such.
 
+- [Microsoft Learning: mslearn-ai-agents](https://github.com/MicrosoftLearning/mslearn-ai-agents)
+- [Microsoft Learning](https://learn.microsoft.com/en-us/training/courses/ai-103t00)
 - [Microsoft Foundry documentation](https://learn.microsoft.com/azure/ai-foundry/)
 - [Azure Functions documentation](https://learn.microsoft.com/azure/azure-functions/)
 - [OpenAPI Specification](https://spec.openapis.org/oas/latest.html)
