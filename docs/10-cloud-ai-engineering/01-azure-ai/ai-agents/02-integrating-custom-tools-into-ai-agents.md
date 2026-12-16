@@ -350,7 +350,11 @@ For a real API or database integration, also test dependency failures, timeouts,
 
 ### Azure Functions
 
-The source introduces Azure Functions as a way to host tool logic outside the client process. Its example uses queue-based input and output bindings to illustrate server-side execution. This can be appropriate when work should run independently of the client or when the tool needs a server-side integration boundary.
+Azure Functions provides serverless computing capabilities for real-time processing. This integration is ideal for event-driven workflows, enabling agents to respond to triggers such as HTTP requests or queue messages.
+
+Azure Functions enables us  to create intelligent, event-driven applications with minimal overhead. They support triggers and bindings, which simplify how your AI Agents interact with external systems and services. Triggers determine when a function executes, while bindings facilitate streamlined connections to input or output data sources.
+
+This can be appropriate when work should run independently of the client or when the tool needs a server-side integration boundary.
 
 Before adopting the pattern, define who owns authentication, validation, retries, deadlines, observability, and the response contract. Confirm the current binding and Foundry integration requirements in the relevant Azure documentation.
 
@@ -360,8 +364,6 @@ Before adopting the pattern, define who owns authentication, validation, retries
 
 OpenAPI describes HTTP operations, parameters, and request/response contracts. It can be a good fit when the capability already exists as a maintained REST API.
 
-The supplied transcript contains a version discrepancy: its explanation refers to OpenAPI 3.0 support while the displayed example declares `openapi: 3.1.0`. Do not silently assume the sample is valid for every current platform configuration. Verify supported specification versions, authentication options, and schema limitations in the current Foundry documentation before deployment.
-
 An OpenAPI document describes how to call an API; the API must still enforce its own authorization, business rules, validation, and rate limits.
 
 ![Custom tool using OpenAPI specification -I](images/02/02-01-azure-openapi-configuration-1.png)
@@ -370,9 +372,11 @@ An OpenAPI document describes how to call an API; the API must still enforce its
 
 ### Azure Logic Apps
 
+Azure Logic Apps is a cloud-based workflow automation and integration service in Microsoft Azure. It allows you to connect different applications, services, databases and APIs and automate business processes with minimal code.
+
 The source also presents Logic Apps as a low-code workflow option for connecting services and actions. It may fit integration processes that are better represented as a managed workflow than as custom code. The workflow's trigger, permissions, failure behavior, and approval steps still need to be designed explicitly.
 
-## 9. Source exercise: astronomy assistant
+## 9. The astronomy assistant exercise:
 
 The Mslearn lesson also demonstrates an astronomy-oriented assistant with multiple functions. Its purpose is to show that an agent can combine several capabilities rather than relying on one function. One tool can retrieve information, another can calculate or transform it, and a later operation can prepare a report.
 
@@ -393,12 +397,14 @@ The architectural lesson is to keep each tool narrow and explicit. Give each ope
 - [ ] Logs and metrics capture tool name, duration, outcome, and correlation ID without leaking sensitive data.
 - [ ] Unit and integration tests cover success, invalid input, unknown tools, dependency failures, and multiple calls.
 
-## References and source alignment
+## References and Technical Coverage
 
-This chapter is grounded in the supplied **Integrate custom tools into your agent** learning material. It preserves the snowfall function, JSON-schema-based `FunctionTool` definition, client-side function dispatch, call-output correlation, Azure Functions, OpenAPI, Logic Apps, and the astronomy assistant exercise. Typed result contracts, runtime validation, structured error envelopes, testing, timeout/retry guidance, and the production checklist are editorial engineering enhancements and are identified as such.
+This chapter covers **Integrate Custom Tools into Your Agent**, including the snowfall function, JSON-schema-based `FunctionTool` definition, client-side function dispatch, call-output correlation, Azure Functions, OpenAPI, Logic Apps, and the astronomy assistant exercise.
+
+Typed result contracts, runtime validation, structured error envelopes, testing, timeout and retry guidance, and the production checklist provide additional engineering enhancements for building reliable, secure, and production-ready tool integrations.
 
 - [Microsoft Learning: mslearn-ai-agents](https://github.com/MicrosoftLearning/mslearn-ai-agents)
-- [Microsoft Learning](https://learn.microsoft.com/en-us/training/courses/ai-103t00)
+- [Microsoft Learning: AI-103T00](https://learn.microsoft.com/en-us/training/courses/ai-103t00)
 - [Microsoft Foundry documentation](https://learn.microsoft.com/azure/ai-foundry/)
 - [Azure Functions documentation](https://learn.microsoft.com/azure/azure-functions/)
 - [OpenAPI Specification](https://spec.openapis.org/oas/latest.html)

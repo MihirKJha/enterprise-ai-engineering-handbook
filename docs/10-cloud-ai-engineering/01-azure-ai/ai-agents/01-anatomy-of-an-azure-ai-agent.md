@@ -281,12 +281,14 @@ For the published Agent Application flow described in the source, the endpoint u
 - [ ] Explained the difference between saving and publishing.
 - [ ] Distinguished caller authorization from the published agent identity's downstream permissions.
 
-## References and source alignment
+## References and Technical Coverage
 
-This chapter is grounded in the supplied learning material **Develop AI agents with Microsoft Foundry and Visual Studio Code** and its associated `mslearn-ai-agents` lab. The IT Support Agent, File Search and Code Interpreter setup, four core prompts, VS Code workflow, Python client responsibilities, publishing discussion, and identity boundaries follow that material. The architecture framing and validation record are editorial organization; they do not claim that additional tests were executed.
+This chapter covers **Develop AI Agents with Microsoft Foundry and Visual Studio Code**, including the IT Support Agent, File Search and Code Interpreter setup, four core prompts, VS Code workflow, Python client responsibilities, publishing considerations, and identity boundaries.
+
+The architecture framing and validation record provide additional engineering context and organization. They do not imply that additional tests were executed.
 
 - [Microsoft Learning: mslearn-ai-agents](https://github.com/MicrosoftLearning/mslearn-ai-agents)
-- [Microsoft Learning](https://learn.microsoft.com/en-us/training/courses/ai-103t00)
+- [Microsoft Learning: AI-103T00](https://learn.microsoft.com/en-us/training/courses/ai-103t00)
 - [Microsoft Foundry documentation](https://learn.microsoft.com/azure/ai-foundry/)
 
 ## Quick Revision
